@@ -28,3 +28,11 @@ Reserved directories: `api/`, `worker/`, `web/`, `infra/`, `tests/`, `scripts/`,
 ## Next action
 
 Confirm up to two actually available tool/model configurations, then prepare, self-check and freeze neutral benchmark packages according to Phase 01. No application quick-start command has been verified. Planned task/container commands must be documented and executed during M1 before being presented as reproducible instructions.
+
+# Local statistics verification
+
+The P1-06/P1-07 implementation and one-command Terminal verification are described
+in [the statistics runbook](tasks/statistics/README.md). M1 engineering acceptance
+is recorded in [the evidence review](docs/M1_ACCEPTANCE.md); learning/model
+evaluation remain pending. The next bounded increment is in
+[Phase 02](docs/phases/PHASE_02.md).

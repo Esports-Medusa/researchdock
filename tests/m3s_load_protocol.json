@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "rounds": 3,
+  "node": {"cpu": 2, "memory_mb": 1024, "job_user_limit": 1},
+  "service": {"count": 1, "owner": "A", "cpu": 1, "memory_mb": 256, "version": "v1"},
+  "jobs": [{"logical_id": "small", "owner": "B", "cpu": 1, "memory_mb": 256}, {"logical_id": "waiting", "owner": "B", "cpu": 2, "memory_mb": 256}],
+  "http": {"startup_503": 1, "ready_200": 100, "ready_interval_s": 0.2, "stop_pending_503": 1, "stopped_503": 5},
+  "sentinel": {"cpu": 0.1, "memory_mb": 32, "sleep_s": 300, "accounting": "independent Docker fixture outside platform budget"},
+  "job_time_limit_s": 60,
+  "ready_timeout_s": 30,
+  "final_reserved_cpu": 0,
+  "final_reserved_memory_mb": 0,
+  "maximum_unexpected_http_errors": 0
+}

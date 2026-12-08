@@ -1,0 +1,10 @@
+{
+  "name": "researchdock-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {"node": ">=22.12.0"},
+  "scripts": {"dev":"vite", "build":"vite build", "preview":"vite preview", "test":"node --test tests/session.test.js"},
+  "dependencies": {"vue":"3.5.46"},
+  "devDependencies": {"vite":"8.4.0", "playwright":"1.65.1"}
+}

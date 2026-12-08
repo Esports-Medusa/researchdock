@@ -1,0 +1,71 @@
+{
+  "version": "m3-fixed-load-v1",
+  "rounds": 3,
+  "logical_submissions": 20,
+  "submission_min_interval_s": 0.05,
+  "submission_mode": "serial HTTP; no catch-up concurrency; workers start after all submissions",
+  "owner": "user-a",
+  "request": {
+    "template": "statistics",
+    "version": "v1",
+    "dataset_id": "synthetic-v1",
+    "parameters": {},
+    "environment": "local",
+    "cpu": 1,
+    "memory_mb": 256,
+    "time_limit_s": 60
+  },
+  "dataset": {
+    "header": "group,value\n",
+    "block": "alpha,1\nalpha,3\nbeta,10\n",
+    "block_repetitions": 800000
+  },
+  "expected_groups": [
+    {
+      "group": "alpha",
+      "count": 1600000,
+      "mean": 2.0,
+      "min": 1.0,
+      "max": 3.0
+    },
+    {
+      "group": "beta",
+      "count": 800000,
+      "mean": 10.0,
+      "min": 10.0,
+      "max": 10.0
+    }
+  ],
+  "node": {
+    "cpu": 2,
+    "memory_mb": 512,
+    "user_limit": 2
+  },
+  "workers": {
+    "count": 2,
+    "lease_s": 30,
+    "heartbeat_s": 5,
+    "maximum_claims_per_process": 21,
+    "initial_claim_barrier_timeout_s": 20
+  },
+  "drain_timeout_s": 240,
+  "submission_response_reconciliation_attempts": 1,
+  "normal_acceptance_requires_zero_http_errors": true,
+  "require_execution_peak": 2,
+  "require_first_pair_overlap_with_18_queued": true,
+  "sentinel": {
+    "cpu": 0.1,
+    "memory_mb": 64,
+    "sleep_s": 900,
+    "scope": "separate verifier-owned non-Job container; must survive Job cleanup"
+  },
+  "minimum_engine": {
+    "cpus": 4,
+    "memory_mb": 2048
+  },
+  "http_timeouts_s": {
+    "client": 40,
+    "worker": 10,
+    "api_startup": 20
+  }
+}
