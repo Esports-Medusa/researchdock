@@ -31,6 +31,9 @@ def record(args, code, started, error=None):
     if not location:
         return
     # No raw inspect environment, credentials or unrestricted command output.
+    if args[:3] == ['network', 'inspect', '--format']:
+        # The subnet check includes unrelated networks. Keep only the projection and count.
+        args = [*args[:4], f'<network-count={len(args[4:])}>']
     safe = []
     hidden = False
     for arg in args:
@@ -55,10 +58,22 @@ def labels(a):
             'researchdock.runtime': a['runtime_id'], 'researchdock.revision': a['revision_id'],
             'researchdock.generation': str(a['runtime_generation'])}
 
+def available_subnet():
+    ids = command(['network', 'ls', '--format', '{{.ID}}']).split()
+    if not ids:
+        raise RuntimeError('Network inventory unavailable')
+    template = '{{range .IPAM.Config}}{{if .Subnet}}{{println .Subnet}}{{end}}{{end}}'
+    subnets = command(['network', 'inspect', '--format', template, *ids])
+    used = [ipaddress.ip_network(value) for value in subnets.split()]
+    for i in range(256):
+        candidate = ipaddress.ip_network(f'10.204.{i}.0/28')
+        if not any(candidate.overlaps(n) for n in used if n.version == 4):
+            return str(candidate)
+    raise RuntimeError('No available Service subnet')
+
+
 def create(a, config):
-    nets = json.loads(command(['network', 'inspect'] + command(['network', 'ls', '--format', '{{.ID}}']).split()))
-    used = [ipaddress.ip_network(c['Subnet']) for n in nets for c in (n.get('IPAM', {}).get('Config') or []) if c.get('Subnet')]
-    subnet = next(str(c) for i in range(256) if not any((c := ipaddress.ip_network(f'10.204.{i}.0/28')).overlaps(x) for x in used if x.version == 4))
+    subnet = available_subnet()
     opts = [v for k, v in labels(a).items() for v in ('--label', k + '=' + v)]
     command(['network', 'create', '--subnet', subnet] + opts + [network(a)])
     return command(['create', '--name', name(a), '--network', network(a), '--publish', '127.0.0.1::8080',
@@ -132,7 +147,7 @@ def logs(a, config, complete=False):
 def cleanup(a, config, on_exit=None):
     before = inspect(a, config)
     if before['state'] == 'RUNNING':
-        command(['stop', '--time', '5', name(a)], timeout=7)
+        command(['stop', '--time', '5', before['container_id']], timeout=7)
     stopped = inspect(a, config)
     if stopped['state'] not in ('EXITED', 'CREATED'):
         raise ValueError('Service exit unconfirmed')
@@ -140,8 +155,8 @@ def cleanup(a, config, on_exit=None):
     net = json.loads(command(['network', 'inspect', network(a)]))[0]
     if any(net['Labels'].get(k) != v for k,v in labels(a).items()):
         raise ValueError('Network ownership mismatch')
-    command(['rm', name(a)])
-    command(['network', 'rm', network(a)])
+    command(['rm', stopped['container_id']])
+    command(['network', 'rm', net['Id']])
     proof = dict(drained=True, container_ids=[stopped['container_id']], exit_observations=[stopped],
                  network_names=[network(a)], removed=True, sampled_at=now())
     verify_cleanup(a, proof, config)

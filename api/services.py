@@ -10,11 +10,12 @@ from urllib.request import Request as HTTPRequest, build_opener, HTTPRedirectHan
 from urllib.error import HTTPError, URLError
 
 from fastapi import Depends, Header, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from api.scheduling import reservations
-from api.service_state import representation, operation_view, stamp
+from api.service_state import representation, operation_view, stamp, stable_chain, next_health
 
 
 TABLES = ('services','service_operations','service_runtimes','service_requests','service_events')
@@ -374,6 +375,17 @@ def install(app, user_principal):
             if not current:rejected=True
             else:
                 s,r,op=current;now=clock(conn)
+                cleaning_update=(op['kind'] in ('UPDATE','ROLLBACK') and op['phase']=='CLEANING_OLD'
+                                 and r['revision_id']==op['source_revision'])
+                if kind in ('exit','cleanup') or (kind=='command' and payload.get('action')=='CLEANUP'):
+                    if (op['kind'] not in ('STOP','DELETE') and not cleaning_update) or op['state']!='RUNNING':
+                        error(409,'CLEANUP_NOT_ACTIVE')
+                    if now>=op['deadline'] and (kind in ('exit','cleanup') or payload.get('phase')=='INTENT'):
+                        # No timely authoritative proof. Commit the quarantine even though this report is rejected.
+                        conn.execute("UPDATE researchdock.service_operations SET state='UNKNOWN',reason='OBSERVATION_UNAVAILABLE' WHERE id=%s",(op['id'],))
+                        event(conn,s,actor,'CLEANUP_DEADLINE_EXPIRED',dict(state='UNKNOWN'),r)
+                        return JSONResponse(status_code=409,content=dict(detail=dict(
+                            code='CLEANUP_DEADLINE_EXPIRED',message='cleanup deadline expired')))
                 conn.execute('UPDATE researchdock.service_runtimes SET sequence=%s WHERE id=%s',(body['sequence'],r['id']))
                 if kind=='command':
                     phase=payload.get('phase');outcome=payload.get('outcome')
@@ -387,8 +399,7 @@ def install(app, user_principal):
                     if phase=='COMPLETED' and payload['action']=='CREATE' and outcome=='OK':
                         conn.execute('UPDATE researchdock.service_runtimes SET container_id=%s WHERE id=%s',(proof['container_id'],r['id']))
                 elif kind=='exit':
-                    cleaning_update=op['kind'] in ('UPDATE','ROLLBACK') and op['phase']=='CLEANING_OLD' and r['revision_id']==op['source_revision']
-                    if (op['kind'] not in ('STOP','DELETE') and not cleaning_update) or r['command_unknown']:error(409,'CLEANUP_NOT_QUIESCENT')
+                    if r['command_unknown']:error(409,'CLEANUP_NOT_QUIESCENT')
                     drained=conn.execute("SELECT id FROM researchdock.service_events WHERE runtime_id=%s AND generation=%s AND event='COMMAND_DRAINED' LIMIT 1",(r['id'],s['generation'])).fetchone()
                     if not drained:error(409,'CLEANUP_NOT_QUIESCENT')
                     event(conn,s,actor,'EXIT_VERIFIED',proof,r)
@@ -397,12 +408,7 @@ def install(app, user_principal):
                     if c.get('state') not in ('RUNNING','CREATED','EXITED','UNKNOWN') or outcome not in ('HTTP_OK','HTTP_STATUS_FAILED','HTTP_TIMEOUT','INVALID_RESPONSE','UNKNOWN','NOT_CHECKED'):error(422,'INVALID_OBSERVATION')
                     if len(json.dumps(payload))>90000:error(422,'OBSERVATION_TOO_LARGE')
                     good=c['state']=='RUNNING' and outcome=='HTTP_OK'
-                    bad=c['state']=='RUNNING' and outcome in ('HTTP_STATUS_FAILED','HTTP_TIMEOUT','INVALID_RESPONSE')
-                    successes=r['successes']+1 if good else 0;failures=r['failures']+1 if bad else 0
-                    prior_health=r['health'] if (r['observation'] or {}).get('lease_epoch',0)==r['lease_epoch'] else 'UNKNOWN'
-                    health='HEALTHY' if successes>=2 else ('UNHEALTHY' if failures>=2 else prior_health)
-                    if c['state']!='RUNNING' or outcome=='UNKNOWN':health='UNKNOWN'
-                    elif health not in ('HEALTHY','UNHEALTHY'):health='PROBING'
+                    health,successes,failures=next_health(r,s['generation'],now,c['state'],outcome)
                     obs=dict(container=c,probe=p,generation=s['generation'],lease_epoch=r['lease_epoch'])
                     conn.execute('UPDATE researchdock.service_runtimes SET observation=%s,observation_at=clock_timestamp(),health=%s,successes=%s,failures=%s WHERE id=%s',(Jsonb(obs),health,successes,failures,r['id']))
                     log=payload.get('logs')
@@ -426,11 +432,11 @@ def install(app, user_principal):
                             if starting_update:
                                 prior=conn.execute("SELECT id FROM researchdock.service_events WHERE operation_id=%s AND event='RELEASED' AND runtime_id<>%s",(op['id'],r['id'])).fetchone()
                                 if not prior:error(409,'OLD_RUNTIME_CLEANUP_NOT_PROVEN')
-                                conn.execute('UPDATE researchdock.services SET previous_stable_revision=last_stable_revision,last_stable_revision=revision_id WHERE id=%s',(s['id'],))
                                 conn.execute("UPDATE researchdock.service_operations SET phase='COMPLETE' WHERE id=%s",(op['id'],))
-                            else:conn.execute('UPDATE researchdock.services SET last_stable_revision=revision_id WHERE id=%s',(s['id'],))
+                            last,previous=stable_chain(s)
+                            conn.execute('UPDATE researchdock.services SET last_stable_revision=%s,previous_stable_revision=%s WHERE id=%s',
+                                         (last,previous,s['id']))
                             route=True;event(conn,s,actor,op['kind']+'_SUCCEEDED',dict(consecutive_successes=successes),r)
-                    cleaning_update=op['kind'] in ('UPDATE','ROLLBACK') and op['phase']=='CLEANING_OLD'
                     if (op['kind'] in ('STOP','DELETE') or cleaning_update) and op['state']=='RUNNING' and now>=op['deadline']:
                         state='UNKNOWN' if c['state']=='UNKNOWN' else 'FAILED'
                         reason='OBSERVATION_UNAVAILABLE' if state=='UNKNOWN' else 'STOP_NOT_CONFIRMED'
@@ -439,12 +445,11 @@ def install(app, user_principal):
                     conn.execute('UPDATE researchdock.services SET route_enabled=%s WHERE id=%s',(route,s['id']))
                     event(conn,s,actor,'OBSERVED',dict(container=c,probe=p,health=health,successes=successes,failures=failures,lease_epoch=r['lease_epoch']),r)
                 else:
-                    exits=conn.execute("SELECT evidence FROM researchdock.service_events WHERE runtime_id=%s AND event='EXIT_VERIFIED' ORDER BY id DESC LIMIT 1",(r['id'],)).fetchone()
-                    cleaning_update=op['kind'] in ('UPDATE','ROLLBACK') and op['phase']=='CLEANING_OLD' and r['revision_id']==op['source_revision']
-                    if (op['kind'] not in ('STOP','DELETE') and not cleaning_update) or op['state']!='RUNNING' or not r['drained'] or r['command_unknown'] or not exits:
+                    exits=conn.execute("SELECT evidence FROM researchdock.service_events WHERE runtime_id=%s AND operation_id=%s AND generation=%s AND event='EXIT_VERIFIED' ORDER BY id DESC LIMIT 1",
+                                       (r['id'],op['id'],s['generation'])).fetchone()
+                    if not r['drained'] or r['command_unknown'] or not exits:
                         error(409,'CLEANUP_NOT_PROVEN')
                     if payload.get('container_ids')!=[exits['evidence']['container_id']]:error(409,'CLEANUP_IDENTITY_MISMATCH')
-                    if now>=op['deadline']:error(409,'CLEANUP_DEADLINE_EXPIRED')
                     cleanup=dict(generation=s['generation'],operation_id=str(op['id']),confirmed_at=stamp(now),evidence_id=str(op['id']))
                     conn.execute('UPDATE researchdock.service_runtimes SET held=false,released_at=clock_timestamp() WHERE id=%s',(r['id'],))
                     if cleaning_update:

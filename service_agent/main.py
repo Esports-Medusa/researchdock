@@ -1,9 +1,11 @@
 """Persistent Service observer with bounded explicit process-start reconciliation."""
 import argparse
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
 import signal
+import sys
 import time
 from uuid import uuid4
 from urllib.request import Request, urlopen
@@ -17,6 +19,7 @@ class Agent:
         self.sequences = {}
         self.created = {key for key,a in self.assignments.items() if a.get('recovered')}
         self.uncertain = set()
+        self.pending_cleanup = {}
         self.probes = {}
         self.last_log_capture = {}
         self.stopping = False
@@ -26,6 +29,9 @@ class Agent:
         if self.config.get('evidence_log'):
             with Path(self.config['evidence_log']).open('a') as out:
                 out.write(json.dumps(dict(at=runtime.now(), event=event_name, **fields)) + '\n')
+        elif event_name in ('inventory_error','inventory_no_expired_candidates','cleanup_report_deferred',
+                            'cleanup_authority_changed'):
+            print(json.dumps(dict(event=event_name, **fields)), file=sys.stderr, flush=True)
 
     def call(self, path, body):
         request = Request(self.config['url'] + path, data=json.dumps(body).encode(),
@@ -37,6 +43,8 @@ class Agent:
         leases = [dict(runtime_id=k, lease_token=a['lease_token'],lease_epoch=a.get('lease_epoch',0)) for k, a in self.assignments.items()]
         result = self.call('/service-control/sync', {'leases': leases})
         self.assignments = {a['runtime_id']: a for a in result['assignments']}
+        for key in self.pending_cleanup.keys() - self.assignments.keys():
+            del self.pending_cleanup[key]
         return list(self.assignments.values())
 
     def report(self, a, kind, payload):
@@ -66,12 +74,49 @@ class Agent:
             self.uncertain.add(a['runtime_id'])
             self.report(a, 'command', dict(phase='COMPLETED', action=action, outcome='UNKNOWN'))
             raise
+        if action == 'CLEANUP':
+            # Keep the proof before any post-removal HTTP request can lose its response.
+            self.pending_cleanup[a['runtime_id']] = (self.cleanup_identity(a), [
+                ('command', dict(phase='COMPLETED', action=action, outcome='OK')),
+                ('command', dict(phase='DRAINED', action=action, outcome='OK')),
+                ('cleanup', result),
+            ])
+            return result
         try:
             self.report(a, 'command', dict(phase='COMPLETED', action=action, outcome='OK'))
         except HTTPError as error:
             if error.code != 409: raise
             self.sync()
         return result
+
+    @staticmethod
+    def cleanup_identity(a):
+        return (a['runtime_id'], a['operation_id'], a['generation'], a['lease_token'], a.get('lease_epoch', 0))
+
+    def flush_cleanup(self, a, *, first=False):
+        key = a['runtime_id']
+        identity, reports = self.pending_cleanup[key]
+        if identity != self.cleanup_identity(a):
+            del self.pending_cleanup[key]
+            self.uncertain.add(key)
+            self.event('cleanup_authority_changed', runtime_id=key, operation_id=a['operation_id'])
+            raise RuntimeError('Cleanup authority changed')
+        while reports:
+            kind, payload = reports[0]
+            if first and kind == 'cleanup' and runtime.fixture_flag(a, self.config, 'drop_cleanup_report'):
+                self.event('cleanup_report_deferred', runtime_id=key, operation_id=a['operation_id'])
+                self.gate(a, 'after_cleanup_deferred')
+                return
+            try:
+                self.report(a, kind, payload)
+            except (OSError, ValueError, HTTPException) as exc:
+                self.event('cleanup_report_deferred', runtime_id=key, operation_id=a['operation_id'],
+                           error_type=type(exc).__name__, status=getattr(exc, 'code', None))
+                return
+            reports.pop(0)
+        del self.pending_cleanup[key]
+        self.created.discard(key)
+        self.gate(a, 'after_cleanup')
 
     def try_capture_logs(self, a, complete=False, force=False):
         key = a['runtime_id']
@@ -93,8 +138,14 @@ class Agent:
     def cycle(self, a):
         key = a['runtime_id']
         if a['operation_type'] in ('STOP', 'DELETE') or (a['operation_type'] in ('UPDATE','ROLLBACK') and a.get('operation_phase')=='CLEANING_OLD'):
+            if a['operation_state'] != 'RUNNING':
+                return
+            if key in self.pending_cleanup:
+                return self.flush_cleanup(a)
             self.gate(a, 'before_cleanup')
-            a = self.assignments.get(key, a)
+            current = self.assignments.get(key)
+            if not current or current['operation_state'] != 'RUNNING' or self.cleanup_identity(current) != self.cleanup_identity(a):
+                return
             if key in self.uncertain:
                 raise RuntimeError('Unresolved external command')
             # All previous IO in this single-threaded agent has returned.
@@ -106,12 +157,8 @@ class Agent:
                     logs=self.try_capture_logs(a, complete=observed['state'] == 'EXITED', force=True)))
             except (OSError, RuntimeError, ValueError):
                 raise
-            proof = self.command(a, 'CLEANUP', lambda: runtime.cleanup(a, self.config, lambda obs: self.exit_report(a, obs)))
-            self.report(a, 'command', dict(phase='DRAINED', action='CLEANUP', outcome='OK'))
-            self.report(a, 'cleanup', proof)
-            self.created.discard(key)
-            self.gate(a,'after_cleanup')
-            return
+            self.command(a, 'CLEANUP', lambda: runtime.cleanup(a, self.config, lambda obs: self.exit_report(a, obs)))
+            return self.flush_cleanup(a, first=True)
         if key in self.uncertain:
             raise RuntimeError('Prior command outcome remains uncertain')
         if key not in self.created:
@@ -140,7 +187,11 @@ class Agent:
     def reconcile_startup(self):
         # One explicit process-start inventory, not a periodic takeover/relaunch loop.
         if self.assignments:return
-        for candidate in self.call('/service-control/inventory',{})['candidates']:
+        candidates = self.call('/service-control/inventory',{})['candidates']
+        if not candidates:
+            self.event('inventory_no_expired_candidates',
+                       next_step='If replacing a lost agent, confirm lease expiry and restart for a new inventory.')
+        for candidate in candidates:
             try:
                 recovered=self.call('/service-control/recover',dict(runtime_id=candidate['runtime_id'],
                     lease_epoch=candidate['lease_epoch'],session_id=self.session_id))
@@ -153,7 +204,9 @@ class Agent:
 
     def run(self):
         try:self.reconcile_startup()
-        except Exception as error:self.event('inventory_error',error_type=type(error).__name__)
+        except Exception as error:
+            self.event('inventory_error',error_type=type(error).__name__,
+                       next_step='Check control access and restart for a new inventory.')
         while not self.stopping:
             started = time.monotonic()
             try:

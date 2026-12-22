@@ -1,5 +1,39 @@
 """Pure Service projections: durable intent/history are distinct from fresh evidence."""
-from datetime import datetime
+
+
+def stable_chain(service):
+    """Promote a proven revision once, including a fresh START after a failed switch."""
+    target = service['revision_id']
+    last = service['last_stable_revision']
+    previous = service['previous_stable_revision'] if target == last else last
+    return target, previous
+
+
+def observation_current(runtime, generation, now):
+    received = runtime.get('observation_at')
+    sample = runtime.get('observation') or {}
+    return bool(received and 0 <= (now - received).total_seconds() <= 15
+                and runtime['lease_until'] > now and sample.get('generation') == generation
+                and sample.get('lease_epoch', 0) == runtime.get('lease_epoch', 0))
+
+
+def next_health(runtime, generation, now, state, outcome):
+    """An expired observation breaks the streak even when the lease stays live."""
+    current = observation_current(runtime, generation, now)
+    good = state == 'RUNNING' and outcome == 'HTTP_OK'
+    bad = state == 'RUNNING' and outcome in ('HTTP_STATUS_FAILED', 'HTTP_TIMEOUT', 'INVALID_RESPONSE')
+    successes = (runtime['successes'] if current else 0) + 1 if good else 0
+    failures = (runtime['failures'] if current else 0) + 1 if bad else 0
+    health = runtime['health'] if current else 'UNKNOWN'
+    if state != 'RUNNING' or outcome == 'UNKNOWN':
+        health = 'UNKNOWN'
+    elif successes >= 2:
+        health = 'HEALTHY'
+    elif failures >= 2:
+        health = 'UNHEALTHY'
+    elif health not in ('HEALTHY', 'UNHEALTHY'):
+        health = 'PROBING'
+    return health, successes, failures
 
 
 def stamp(value):
@@ -25,11 +59,7 @@ def representation(service, runtime, operation, now):
     container = observation.get('container', {})
     probe = observation.get('probe', {})
     received = (runtime or {}).get('observation_at')
-    stale = bool(runtime and (not received or not 0 <= (now-received).total_seconds() <= 15
-                 or runtime['lease_until'] <= now or observation.get('generation') != service['generation']
-                 or observation.get('lease_epoch',0) != runtime.get('lease_epoch',0)))
-    if not runtime:
-        stale = False
+    stale = bool(runtime and not observation_current(runtime, service['generation'], now))
     health = (runtime or {}).get('health', 'NOT_CHECKED')
     current_health = 'NOT_CHECKED' if confirmed else ('UNKNOWN' if stale else health)
     reason = 'NOT_READY'

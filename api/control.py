@@ -23,7 +23,10 @@ def install(app, user_principal):
     if not re.fullmatch(r'sha256:[0-9a-f]{64}', config['image']):
         raise ValueError('immutable task image ID required')
     credentials = config['worker_tokens']
-    if not credentials or any(len(k) < 32 or not k.isascii() for k in credentials):
+    ordinary = json.loads(os.environ['RESEARCHDOCK_DEV_TOKENS'])
+    if (not isinstance(credentials, dict) or not credentials or set(credentials).intersection(ordinary)
+            or any(len(k) < 32 or not k.isascii() or not isinstance(actor, str) or not actor
+                   for k, actor in credentials.items())):
         raise ValueError('independent worker credentials required')
 
     def database():

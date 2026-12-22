@@ -513,3 +513,35 @@ during an active operation409 OPERATION_IN_PROGRESS. Delayed old-v2 reports
 fail generation/operation/held-runtime fencing and cannot restore access. Final
 owner STOP uses the ordinary exact proof/release chain for the restored runtime.
 No data rollback or adoption of completed ROLLBACK by ADR-015 is implied.
+
+## Local lifecycle guards after M3S
+
+A successful DEPLOY, UPDATE or ROLLBACK promotes the revision that passed the
+health window. Move the former last stable revision into the previous slot only
+when the promoted revision differs. This includes START after STOP following a
+failed switch. Restarting the same stable revision preserves its predecessor.
+A failed switch alone still changes neither stable pointer.
+
+Read projection and probe counting share the same 15-second DB observation
+window. A gap beyond it interrupts both streaks, including within a still-live
+30-second lease. After that gap the first good sample starts a new streak and
+leaves the route closed. The second consecutive good sample can restore access
+only under the existing operation and ownership checks.
+
+A cleanup command requires a current RUNNING cleanup operation. The API checks
+this again on command intent and exit confirmation. A known remaining runtime
+at the cleanup deadline fails the operation. Uncertain completion keeps the
+reservation quarantined. After verified removal the same agent can resend its
+pending completion, drain and proof reports with increasing sequence numbers.
+This is an in-memory buffer for the same live runtime, operation, generation,
+lease and epoch. Resending never repeats Docker removal. The API rechecks exact
+absence, operation-scoped exit evidence and the deadline before releasing once.
+Lost process memory, expired authority and supersession during proof delivery
+do not grant recovery or release rights. A changed authority with a pending
+proof emits `cleanup_authority_changed` and quarantines the runtime.
+
+Startup still makes a single inventory pass. `inventory_no_expired_candidates`
+can mean that the prior lease is still valid or that there is nothing to adopt.
+For a known lost observer, confirm expiry before restarting the agent for a new
+inventory. `inventory_error` requires checking control access before another
+startup. Neither diagnostic authorizes an automatic takeover or relaunch.
