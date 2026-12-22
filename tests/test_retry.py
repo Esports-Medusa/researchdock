@@ -37,22 +37,27 @@ class RetryPolicyTests(unittest.TestCase):
         self.assertFalse(eligible(request, 'FAILED', 1, dict(result, exit_code=1)))
 
     def test_output_permission_failure_has_dedicated_exit_and_marker(self):
-        with tempfile.TemporaryDirectory(dir=ROOT / '.local') as folder:
-            args = ['statistics', '--input', str(ROOT / 'benchmarks/seeds/B1/fixtures/valid.csv'),
+        with tempfile.TemporaryDirectory() as folder:
+            valid = ROOT / 'tests/fixtures/statistics/valid.csv'
+            self.assertTrue(valid.is_file(), 'missing required statistics fixture: valid.csv')
+            args = ['statistics', '--input', str(valid),
                     '--output-dir', folder]
             error = io.StringIO()
             with (patch.object(sys, 'argv', args), patch.object(task.tempfile, 'NamedTemporaryFile',
-                                                             side_effect=PermissionError('synthetic output denial')),
+                                                             side_effect=PermissionError('synthetic output denial')) as denied,
                     contextlib.redirect_stderr(error)):
                 self.assertEqual(task.main(), 75)
+            denied.assert_called_once()
             self.assertIn(MARKER, error.getvalue().splitlines())
             self.assertEqual(list(Path(folder).iterdir()), [])
 
     def test_input_permission_failure_is_not_retryable(self):
-        with tempfile.TemporaryDirectory(dir=ROOT / '.local') as folder:
+        with tempfile.TemporaryDirectory() as folder:
             args = ['statistics', '--input', 'unused', '--output-dir', folder]
             error = io.StringIO()
-            with (patch.object(sys, 'argv', args), patch.object(task, 'summaries', side_effect=PermissionError('input denial')),
+            with (patch.object(sys, 'argv', args), patch.object(task, 'summaries', side_effect=PermissionError('input denial')) as denied,
                     contextlib.redirect_stderr(error)):
                 self.assertEqual(task.main(), 1)
+            denied.assert_called_once()
+            self.assertIn("input denial", error.getvalue())
             self.assertNotIn(MARKER, error.getvalue())

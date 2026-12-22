@@ -6,12 +6,28 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import subprocess
 import sys
 import time
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+from verifier_safety import owned_container, stop_owned_container
+
+FIXTURES = ROOT / "tests/fixtures/statistics"
+INPUTS = ("valid.csv", "empty.csv", "missing_value.csv", "nonnumeric.csv")
+
+
+def fixture_files():
+    files = [FIXTURES / name for name in INPUTS]
+    missing = [p.name for p in files if not p.is_file() or p.is_symlink()]
+    if missing:
+        raise RuntimeError("missing or unsafe statistics fixtures: " + ", ".join(missing))
+    return files
+
+
 BASE = "python:3.13-slim-bookworm"
 CLI = ROOT / "tasks/statistics/stats_cli.py"
 RUN_ID = datetime.now().astimezone().strftime("local-%Y%m%dT%H%M%S") + "-" + uuid.uuid4().hex[:8]
@@ -38,10 +54,11 @@ def require(condition, message):
 
 class Verification:
     def __init__(self):
+        self.fixtures = fixture_files()
         RUN.mkdir(parents=True, exist_ok=False)
         self.commands = []
         self.checks = []
-        self.owned = set()
+        self.owned = {}
         self.record = {"run_id": RUN_ID, "purpose": "P1-06/P1-07 local acceptance; not candidate evaluation",
                        "started": stamp(), "status": "RUNNING", "python": platform.python_version(),
                        "host": {"system": platform.system(), "architecture": platform.machine()},
@@ -51,7 +68,7 @@ class Verification:
         sources = [CLI, ROOT / "tasks/statistics/Dockerfile", ROOT / "tasks/statistics/.dockerignore",
                    ROOT / "scripts/verify_local.py", ROOT / "scripts/verify_local.sh",
                    ROOT / "scripts/container_probe.py", ROOT / "tests/test_statistics.py"]
-        sources += sorted((ROOT / "benchmarks/seeds/B1/fixtures").glob("*.csv"))
+        sources += [ROOT / "scripts/verifier_safety.py", *self.fixtures]
         self.record["source_sha256"] = {str(p.relative_to(ROOT)): digest(p) for p in sources}
         self.save()
 
@@ -118,7 +135,7 @@ class Verification:
 
     def prepare_inputs(self):
         directory = self.output("inputs")
-        for source in (ROOT / "benchmarks/seeds/B1/fixtures").glob("*.csv"):
+        for source in self.fixtures:
             (directory / source.name).write_bytes(source.read_bytes())
         extra = {"duplicate": "group,value,value\na,1,2\n", "extra": "group,value,x\na,1,2\n",
                  "missing_cell": "group,value\na\n", "empty_group": "group,value\n,1\n",
@@ -214,15 +231,11 @@ class Verification:
         return json.loads(text)
 
     def remove(self, name):
-        _, label, _ = self.command(DOCKER + ["inspect", name, "--format", '{{index .Config.Labels "researchdock.validation"}}'])
-        require(label.strip() == RUN_ID, "container ownership mismatch; refusing cleanup")
-        if self.inspect(name)["Running"]:
-            self.command(DOCKER + ["kill", name])
-        require(not self.inspect(name)["Running"], "termination UNKNOWN; cleanup not confirmed")
-        self.command(DOCKER + ["rm", name])
-        _, remaining, _ = self.command(DOCKER + ["ps", "-a", "--filter", "name=^/" + name + "$", "--format", "{{.ID}}"])
+        identity = stop_owned_container(self.command, DOCKER, self.owned[name] or name,
+                                        "researchdock.validation", RUN_ID, remove=True)
+        _, remaining, _ = self.command(DOCKER + ["ps", "-a", "--filter", "id=" + identity, "--format", "{{.ID}}"])
         require(not remaining.strip(), "container still exists")
-        self.owned.remove(name)
+        del self.owned[name]
 
     def container(self, name, output, source=None, probe=None, seconds=30):
         name = RUN_ID + "-" + name
@@ -236,24 +249,27 @@ class Verification:
             command += ["--mount", f"type=bind,src={ROOT / 'scripts/container_probe.py'},dst=/probe.py,readonly", "--entrypoint", "python"]
         command += [self.image]
         command += ["/probe.py", probe] if probe else ["--input", "/input/data.csv", "--output-dir", "/output"]
-        self.owned.add(name)  # Retain an ambiguous create result for ownership reconciliation.
-        self.command(command)
-        _, config, _ = self.command(DOCKER + ["inspect", name, "--format", '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.MemorySwap}} {{.Config.User}}'])
+        self.owned[name] = None  # Reconcile ambiguous creation by label before cleanup.
+        _, created, _ = self.command(command)
+        require(re.fullmatch("[0-9a-f]{64}", created.strip()), "container ID missing")
+        identity = self.owned[name] = created.strip()
+        owned_container(self.command, DOCKER, identity, "researchdock.validation", RUN_ID)
+        _, config, _ = self.command(DOCKER + ["inspect", identity, "--format", '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.MemorySwap}} {{.Config.User}}'])
         require(config.strip() == f"1000000000 268435456 268435456 {os.getuid()}:{os.getgid()}", "resource/user config mismatch")
-        self.command(DOCKER + ["start", name])
+        self.command(DOCKER + ["start", identity])
         deadline = time.monotonic() + seconds
         timed_out = False
-        while self.inspect(name)["Running"]:
+        while self.inspect(identity)["Running"]:
             if time.monotonic() >= deadline:
                 timed_out = True
-                self.command(DOCKER + ["kill", name])
+                self.command(DOCKER + ["kill", identity])
                 break
             time.sleep(0.2)
-        state = self.inspect(name)
+        state = self.inspect(identity)
         require(not state["Running"] and state["Status"] == "exited", "container termination UNKNOWN")
-        _, wait, _ = self.command(DOCKER + ["wait", name], timeout=10)
+        _, wait, _ = self.command(DOCKER + ["wait", identity], timeout=10)
         require(int(wait.strip()) == state["ExitCode"], "wait/inspect exit mismatch")
-        _, out, err = self.command(DOCKER + ["logs", name])
+        _, out, err = self.command(DOCKER + ["logs", identity])
         self.record.setdefault("containers", []).append({"name": name, "exit_code": state["ExitCode"],
             "oom_killed": state["OOMKilled"], "timed_out": timed_out, "termination_confirmed": True})
         self.save()
@@ -304,9 +320,12 @@ class Verification:
         failures = []
         for name in sorted(self.owned):
             try:
+                if self.owned[name]:
+                    self.remove(name)
+                    continue
                 _, present, _ = self.command(DOCKER + ["ps", "-a", "--filter", "name=^/" + name + "$", "--format", "{{.Names}}"])
                 if not present.strip():
-                    self.owned.remove(name)
+                    del self.owned[name]
                 else:
                     self.remove(name)
             except Exception as exc:

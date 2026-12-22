@@ -14,7 +14,7 @@ spec.loader.exec_module(module)
 
 class ArtifactTests(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory(dir=ROOT / ".local")
+        self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.output = Path(self.temporary.name)
         self.row = {"group": "gamma", "count": 1, "mean": 7.0, "min": 7.0, "max": 7.0}

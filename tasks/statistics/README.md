@@ -53,11 +53,11 @@ network access are enabled.
 
 ```sh
 .local/statistics-venv/bin/python tasks/statistics/stats_cli.py \
-  --input benchmarks/seeds/B1/fixtures/valid.csv --output-dir <fresh-empty-directory>
+  --input tests/fixtures/statistics/valid.csv --output-dir <fresh-empty-directory>
 ```
 
-The output directory must already exist, be empty and writable. The existing
-public synthetic fixtures are reused read-only; benchmark seeds, reference code,
+The output directory must already exist, be empty and writable. The project owns a separate set of
+synthetic test inputs under `tests/fixtures/statistics/`. Benchmark seeds, reference code,
 evaluators and candidate results are never modified or imported by the task.
 The formal CLI is a reviewed adaptation of the public B1 algorithm, with its own
 publication handling and completion marker; this is not promotion of a private

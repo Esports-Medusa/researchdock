@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+python3 -c 'import sys; sys.exit(0 if __debug__ else "Verification requires Python assertions")'
 if [ "$#" -ne 0 ]; then
     printf '%s\n' 'Usage: sh scripts/verify_local.sh' >&2
     exit 2
