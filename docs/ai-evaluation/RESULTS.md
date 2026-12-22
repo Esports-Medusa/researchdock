@@ -1,13 +1,13 @@
 # Evaluation results
 
-**Not run.** No seeds/evaluators have been prepared, self-checked or frozen. No measured scores, timings, usage, costs or winner exist. This is an empty evidence template, not an executed benchmark. See [protocol](PROTOCOL.md) and [tasks](TASKS.md).
+**Not run.** Preparation drafts exist but have not been executed, validated or frozen; see the [inventory](../../benchmarks/PREPARATION.md). No measured candidate scores, timings, usage, costs or winner exist. This is an empty candidate evidence template, not an executed benchmark. See [protocol](PROTOCOL.md) and [tasks](TASKS.md).
 
 ## Candidate registry (confirm from real UI/CLI)
 
 | Candidate | Role | Actual model_id/alias | Reasoning configuration | Tool/version | Availability evidence | Comparison type |
 | --- | --- | --- | --- | --- | --- | --- |
-| A | Current accessible coding configuration | Unknown | Unknown | Unknown | Unknown | Unknown |
-| B | Optional second accessible configuration | Unknown | Unknown | Unknown | Unknown | Unknown |
+| A | Provisional user-reported configuration | GPT-6.1 Sol (user-provided UI label) | Medium (user-provided) | Unknown | User report on 2026-10-31; not independently verified, and not evidence of this session's underlying model | Unknown |
+| B | Optional second accessible configuration | Unknown | Unknown | Unknown | Awaiting user's available-model list; no subscription purchase | Unknown |
 
 Do not infer actual model identity from the initialization assistant. One accessible candidate means suitability only, `provisional, no comparative evidence`.
 

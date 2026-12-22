@@ -1,6 +1,6 @@
 # ResearchDock overall plan
 
-This is the single authoritative overall plan. [Phase 01](phases/PHASE_01.md) owns its actionable checklist; [STATUS](STATUS.md) owns actual progress. Scope revision: 2026-10-31, [ADR-007](DECISIONS.md#adr-007). Every capability and milestone below is a product target, not an implementation or deployment claim.
+This is the single authoritative overall plan. Each phase owns its actionable checklist. [STATUS](STATUS.md) owns actual progress and links the relevant phase. Scope revision: 2026-10-31, [ADR-007](DECISIONS.md#adr-007). Every capability and milestone below is a product target, not an implementation or deployment claim.
 
 ## Problem and users
 
@@ -99,7 +99,7 @@ These are planned vocabulary and guard requirements, to refine before implementa
 - Stop/delete: set intent, remove only this Service's route and stop/confirm its owned container exited; deletion additionally verifies removal of this Service's container/network resources and outstanding operation references before marking observed DELETED. Retain audit/tombstone evidence. Release the exact reservation only after verified cleanup, never on request acceptance. Keep unrelated Job/Service workloads running; namespace ownership checks are mandatory.
 - Reconnect/executor restart: inventory labeled containers, operation/revision tokens, access routes and reservations against recorded desired state before resuming. Reject stale reports, do not duplicate unresolved work or fabricate successful cleanup. No automatic relocation to another environment.
 
-Define the precise health time window, stale threshold, retry bounds and operation error/response contract in the M3S design from measured local capacity; they are not yet validated. Keep reconciliation bounded to this scale, without generic schedulers or cross-region abstractions.
+Use the [local Service contract](../api/SERVICES.md) for precise health, freshness, error and operation rules. Reassess timing against measured capacity before adding a target. Keep reconciliation bounded to this scale, without generic schedulers or cross-region abstractions.
 
 ### P1-09 conceptual review: rules and deferred details
 
@@ -145,13 +145,34 @@ Preserve M0–M7 IDs and [Phase 01](phases/PHASE_01.md) links. See [STATUS](STAT
 
 Before M3/M3S/M6 load or recovery tests, record a small fixed workload envelope (host resources, request count/rate, concurrent Jobs/Service and time limit), expected assertions and actual observed latency/error/resource behavior. Include capacity denial without over-allocation and an unrelated workload surviving stop/delete. No scale figure is claimed in advance. Alert delivery and restore validation must be executed, not inferred from configuration.
 
+### Effort recalculation
+
+Hours include learning, implementation and review; they are planning assumptions, not measurements or promises. These are whole-project totals, not a measured remaining-hours balance; no completed effort is silently deducted without a timesheet. Endpoint accounting below compares the corresponding old/new planning scenarios, not statistical confidence intervals.
+
+| ID / work | Previous hours | Deferred credit | Added scope | Revised hours |
+| --- | --- | --- | --- | --- |
+| M0 | 8–10 | 0 | 2–3 Job/Service design learning | 10–13 |
+| M1 | 16–20 | 0 | 0 | 16–20 |
+| M2 | 26–32 | 0 | 2–3 minimal shared concepts/access boundaries | 28–35 |
+| M3 | 26–32 | 8–11: chart template 6–8 + styling 2–3 | 0 | 18–21 |
+| M3S | 0 | 0 | 32–44 bounded Service lifecycle, UI, audit and tests | 32–44 |
+| M4 | 22–28 | 0 | 2–3 Service target/capacity validation | 24–31 |
+| M5 | 14–18 | 0 | 2–3 Service release/recovery gates | 16–21 |
+| M6 | 20–26 | 0 | 4–6 Service metrics, reconciliation/restore exercises | 24–32 |
+| M7 | 8–14 | 0 | 2–3 bilingual Job/Service demonstration | 10–17 |
+| Base total | 140–180 | 8–11 | 46–65 | **178–234** |
+
+New base = 140–180 minus 8–11 deferred + 46–65 added = **178–234 hours**, a net increase of **38–54 hours**. Deferred work is not counted again as remaining V1 effort. Real-time log push was not separately committed in the old estimate, so deferring it earns **zero additional credit**. The excluded large-scale operations work was not present in the inspected plan, so removing that boundary likewise earns zero fictitious savings. Retained work is re-estimated explicitly by milestone; no reliability gate is traded for Service scope.
+
+Keep AI evaluation **6–10 hours separately**: candidate confirmation/preparation/reference self-check/freeze, sequential attempts and review/scoring. Total revised scope is **184–244 hours**. At 10–12 hours/week, this is approximately **15.3–24.4 weeks**, or **16–25 whole weeks** for planning (10 h/week: 18.4–24.4; 12 h/week: 15.3–20.3). Phase 01 is M0+M1+evaluation = **32–43 hours**, previously 30–40; the increase is the 2–3 hour design task P1-09, not hidden evaluation time. Reassess after M1/M3S evidence; runtime prerequisites, reference preparation or symmetric repeats can require transparent re-estimation.
+
 ## Learning route: enough to proceed
 
 | Dependency | ResearchDock experiment | Continue when |
 | --- | --- | --- |
 | Linux/network | Inspect permissions/process exits/ports and node-offline behavior | Can separate permission/process/network failures without exposing secrets |
 | Containers | Statistics with read-only input, persistent output, nonroot UID and CPU/memory limits | Can reproduce valid/invalid cases and prove limits |
-| Job vs Service | P1-09 contrast normal completion, desired/observed state and operation result | Can explain exit-0 differences, API acceptance vs readiness and stale state using separate matrices; no Service code yet |
+| Job vs Service | P1-09 contrast normal completion, desired/observed state and operation result | Can explain exit-0 differences, API acceptance vs readiness and stale state using separate matrices and the implemented local paths |
 | Python/API | Deterministic CLI then validated Job submissions | Can test errors, stable output and trusted identity boundaries |
 | SQL/state/idempotency | Concurrent submissions/claims, independent attempts and stale reports | Can explain transactions, uniqueness, rollback, fencing and manual reconciliation |
 | Permissions | Two-user/admin Job matrix, then equivalent Service operation/access checks | Cannot bypass owner/project rules using IDs, logs, routes or operation endpoints |
@@ -165,6 +186,6 @@ Learn at each dependency boundary; no requirement to finish all courses first. B
 
 ## Risks and portfolio delivery
 
-Missing Docker/VM capacity still blocks container acceptance; consult the dated ENVIRONMENT observations and recheck prerequisites when authorized. Service always-on capacity and shared reservations add risk: prioritize one template/instance, explicit ownership, bounded reconciliation and polling. Keep permissions, state truthfulness, limits, audit and restore gates if time slips; defer optional chart/UI work first. Neither loss of contact nor health-probe success proves all reliability properties. Budget/permissions and compatible tool versions remain unverified until implementation.
+Check [dated environment observations](ENVIRONMENT.md) and available Docker capacity before each runtime campaign. Service always-on capacity and shared reservations add risk: prioritize one template/instance, explicit ownership, bounded reconciliation and polling. Keep permissions, state truthfulness, limits, audit and restore gates if time slips; defer optional chart/UI work first. Neither loss of contact nor health-probe success proves all reliability properties. Verify target-specific budget, permissions and tool compatibility before expansion.
 
 V1 portfolio evidence will cover a deterministic batch task, controlled HTTP Service release/recovery, shared access/resource policy, IaC and pipeline examples, metrics/alert and bounded fault/restore reports, English runbooks and Chinese explanation/recording. No large production operations roadmap, cross-project abstraction or independent-project implementation is implied. M7 readiness requires actual executed gates, not this planning document.

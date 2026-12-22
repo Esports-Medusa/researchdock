@@ -1,8 +1,8 @@
 # Benchmark preparation and freeze rules
 
-This directory currently contains a specification only. **There is no runnable prepared benchmark.** [TASKS](../docs/ai-evaluation/TASKS.md) and [PROTOCOL](../docs/ai-evaluation/PROTOCOL.md) are authoritative for contracts and fairness.
+This checkout includes the preparation inventory only. Seed drafts and the candidate copy tool remain local and are excluded from the published source. **There is no validated or frozen benchmark.** See the [preparation inventory](PREPARATION.md) for current files and blockers. [TASKS](../docs/ai-evaluation/TASKS.md) and [PROTOCOL](../docs/ai-evaluation/PROTOCOL.md) are authoritative for contracts and fairness.
 
-Future preparation layout (not yet created): reviewed public `seeds/B1`, `seeds/B2`, `seeds/B3`, `fixtures/`, `contracts/`, and a freeze manifest here. Private references, expected oracle results where required, fixed acceptance programs and self-check logs belong under ignored `.local/ai-eval-preparation/`, outside candidate access. A manifest may track their relative IDs and hashes without exposing answers. Candidate B1 receives the specified example expected JSON; hidden-case answers and B2/B3 reference implementations stay private.
+In the local draft layout, candidate-facing `seeds/B1`, `seeds/B2`, `seeds/B3` each contain their own contract and synthetic inputs; the freeze manifest is still absent. Private references, expected oracle results where required, fixed acceptance programs and self-check logs belong under ignored `.local/ai-eval-preparation/`, outside candidate access. A manifest may track their relative IDs and hashes without exposing answers. Candidate B1 receives the specified example expected JSON; hidden-case answers and B2/B3 reference implementations stay private.
 
 Preparation procedure:
 

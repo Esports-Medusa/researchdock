@@ -329,3 +329,13 @@ contract-only implementation status describes its original review snapshot.
   Preserved HTTP/DB incidents remain root-cause unknown;current diagnostics did
   not reproduce them. Passing regression does not establish a reliability cure.
   M3S remains IN_PROGRESS;P1-09 awaits the user's answers.
+
+## ADR-016
+
+- **Title** — Local technical lead and risk-based acceptance
+- **Status** — Accepted on 2026-12-22 by explicit user direction for this repository.
+- **Context** — External prompt relays separated reviewers from code and original runs. Repeated status summaries diverged. The [matrix reconciliation](M3S_TEST_MATRIX.md#final-bidirectional-reconciliation--2026-12-04) documents the cost of maintaining two coverage indexes.
+- **Decision** — Use [AGENTS](../AGENTS.md) for the operating rules. The local lead owns integration and technical exit. Use optional specialists, explicit file ownership, independent review and verification proportional to the affected behavior. The user retains product decisions, new phase authorization and final acceptance.
+- **Alternatives and tradeoffs** — A manual relay offers another viewpoint but loses source context. Always running a full team and every historical suite adds contention and duplicate work. Selective reuse risks missing indirect changes, so the lead must check dependency reach, original evidence and changed assumptions.
+- **Effect on earlier decisions** — This replaces ADR-001's temporary initialization-only workflow limit. Model selection remains provisional. The existing candidate protocol and P1-09 learning requirements still apply to that track. ADR-004's evidence responsibilities, product scope and reliability gates remain intact.
+- **Evidence and limits** — The [development log](DEVELOPMENT_LOG.md#dl-20261222-001) records a read-only three-agent audit and lead verification. Parallel code integration and cycle-time improvements remain unmeasured. Revisit after ownership conflicts, missed regressions or a material change in project scope.

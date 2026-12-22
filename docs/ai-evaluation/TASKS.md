@@ -1,6 +1,6 @@
 # Fixed benchmark task packages
 
-**Specification only; Not run.** No seed CLI, fixture files, reference, database, evaluator or frozen package exists yet. Preparation is P1-03, not this initialization. The specifications below must become self-checked packages before any candidate runs. [PROTOCOL](PROTOCOL.md) owns timing, scoring, critical gates and isolation; [benchmark preparation](../../benchmarks/README.md) owns the freeze process.
+**Specification; candidate evaluation Not run.** Unexecuted seed, fixture, reference and evaluator drafts now exist; see the [preparation inventory](../../benchmarks/PREPARATION.md). No validated or frozen package exists. The specifications below must become self-checked packages before any candidate runs. [PROTOCOL](PROTOCOL.md) owns timing, scoring, critical gates and isolation; [benchmark preparation](../../benchmarks/README.md) owns the freeze process.
 
 Every task gets the same fresh seed per candidate, with actual dependencies and versions recorded, read-only public contracts, external fixed acceptance and inaccessible reference implementations. Substitute `<SANDBOX>` and `<RUN_ID>` with actual isolated values before freezing the exact submitted prompt. Give no candidate the project root or other results. If workspace restrictions are unavailable, disclose that limitation and do not claim strict blindness. A preparation failure must be fixed symmetrically before scoring.
 
