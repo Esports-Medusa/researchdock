@@ -1,6 +1,7 @@
 """Real API permission matrix with eligible owner controls and DB invariants."""
 import hashlib
 import json
+from pathlib import Path
 from uuid import uuid4
 import psycopg
 from verify_service import BODY
@@ -118,10 +119,17 @@ class MatrixRun(RollbackRun):
         self.stop_api();self.control['services']['members']['example']=['user-a'];self.private_json('control.json',self.control);self.start_api()
         for method,path,body in [('GET','/services',None),('POST','/services',BODY)]+[('GET',f'/services/{self.b}'+suffix,None) for suffix in ('','/logs','/operations','/http')]+[('POST',f'/services/{self.b}/'+action,UPDATE if action=='update' else {}) for action in ('start','stop','delete','update','rollback')]:
             self.api(method,path,body,role='B',key=str(uuid4()),expected=403)
-        assert self.data.get('final_service_held',0)==0
+        self.verify_released()
+
+    def verify_released(self):
+        with psycopg.connect(self.admin_dsn) as db:
+            held = db.execute('SELECT count(*) FROM researchdock.service_runtimes WHERE held').fetchone()[0]
+        self.data['permission_pre_cleanup_held'] = held
+        self.save()
+        if held != 0:
+            raise RuntimeError('Service reservations remain after both owner deletions')
 
     def run(self):
         return self.run_checks([self.environment,self.postgres,self.migration,self.image,self.prepare,self.healthy_v2,self.accept_rollback,self.restore_first_probe,self.complete_and_stop,self.final_matrix],['source units','PostgreSQL','schema','images API','eligible v1 identity matrix','healthy v2','eligible rollback matrix','restore first probe','rollback and eligible stop','start delete reads tombstones nonmember','cleanup'])
 
-from pathlib import Path
 if __name__=='__main__':raise SystemExit(MatrixRun().run())

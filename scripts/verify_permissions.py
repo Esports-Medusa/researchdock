@@ -113,6 +113,9 @@ class PermissionsRun(RetryRun):
         previous=json.loads((ROOT/CANCEL).read_text())
         assert previous['source_sha256']['tests/worker_fault.py']==hashlib.sha256((ROOT/'tests/worker_fault.py').read_bytes()).hexdigest()
         self.command(DOCKER+['image','inspect',self.timeout_image,'--format','{{.Id}}'])
+        self.configure_execution(image)
+
+    def configure_execution(self, image):
         dataset=self.private/'initial.csv';dataset.write_text('group,value\nowner-a-only,2\nowner-a-only,4\n');dataset.chmod(0o444)
         self.execution=dict(image=image,deployment=self.name,node='local',artifacts=str((self.folder/'artifacts').resolve()),
                             dataset=str(dataset.resolve()),dataset_sha256=hashlib.sha256(dataset.read_bytes()).hexdigest())

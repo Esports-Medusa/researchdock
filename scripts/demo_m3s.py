@@ -20,16 +20,36 @@ class DemoRun(ServiceUIRun):
 
     def fixtures(self):
         self.private_json('demo-worker.json',self.workers[0])
-        _,initial,_=self.command(DOCKER+['ps','-a','--filter','label=researchdock.deployment='+self.name,'--format','{{.Names}}'])
-        self.data['demo_initial_owned_container_names']=initial.splitlines()
-        self.data['demo_initial_conditions']=dict(fresh_database=True,services=0,jobs=0,private_credentials=True)
+        if 'initial_assignments' in self.agent_config:
+            raise RuntimeError('demo requires an unseeded agent')
+        with psycopg.connect(self.admin_dsn) as conn:
+            counts = conn.execute("SELECT (SELECT count(*) FROM researchdock.services), "
+                                  "(SELECT count(*) FROM researchdock.jobs), "
+                                  "(SELECT count(*) FROM researchdock.service_runtimes)").fetchone()
+        _, initial, _ = self.command(DOCKER + ['ps', '-a', '--filter',
+                                  'label=researchdock.deployment=' + self.name, '--format', '{{.Names}}'])
+        if counts != (0, 0, 0) or initial.strip():
+            raise RuntimeError('demo requires empty tables and deployment inventory')
+        self.data['demo_initial_owned_container_names'] = initial.splitlines()
+        self.data['demo_initial_conditions'] = dict(services=counts[0], jobs=counts[1], runtimes=counts[2])
+        self.launch_agent()
+        self.data['agent_bootstrap'] = 'normal inventory and sync, no preassigned work'
         self.save()
 
     def fixture_action(self,action,args):
         if action=='boot-page-deploy':
-            value=super().fixture_action(action,args)
-            self.assignment=self.old
-            return value
+            self.sid = args['service_id']
+            self.deploy = args['operation_id']
+            self.ready(self.sid)
+            row = self.db_runtime(self.sid)
+            if not row['held'] or not row['container_id']:
+                raise AssertionError('no active runtime after autonomous claim')
+            self.assignment = dict(runtime_id=str(row['id']), service_id=self.sid,
+                revision_id=str(row['revision_id']), runtime_generation=row['generation'],
+                deployment=row['deployment_id'], image=row['image_id'], container_id=row['container_id'],
+                cpu=row['cpu'], memory_mb=row['memory_mb'])
+            actual = runtime.inspect(self.assignment, self.agent_config)
+            return dict(service_id=self.sid, agent_started=True, container_id=actual['container_id'])
         if action=='mixed-jobs':
             self.jobs=[self.submit('demo-small',cpu=1,memory_mb=256,time_limit_s=60),self.submit('demo-waiting',cpu=2,memory_mb=256,time_limit_s=60)]
             small=self.finish(self.launch());assert small['job_id']==self.jobs[0] and small['status']=='SUCCEEDED'
@@ -98,7 +118,9 @@ class DemoRun(ServiceUIRun):
         (self.folder/'service-browser.log').write_text(self.sanitize(log.read_text()))
         result=json.loads((self.folder/'service-browser-results.json').read_text())
         self.data['browser_summary']=dict(status=result['status'],assertions=result['assertions'],browser=result.get('browser'));self.save()
-        assert self.browser_process.returncode==0 and result['status']=='PASSED',result.get('failure')
+        if (self.browser_process.returncode or result['status'] != 'PASSED' or result['page_errors']
+                or len(result['assertions']) != 5 or any(a['status'] != 'PASSED' for a in result['assertions'])):
+            raise AssertionError('incomplete or failed browser demo')
         for base in (self.folder,ROOT/'web/dist'):
             for p in base.rglob('*'):
                 if p.is_file():assert all(s.encode() not in p.read_bytes() for s in self.passwords),'credential in evidence/build'
@@ -106,6 +128,8 @@ class DemoRun(ServiceUIRun):
 
     def cleanup(self):
         super().cleanup()
+        if not self.db_created:
+            return
         _,raw,_=self.command(DOCKER+['ps','--filter','label=researchdock.deployment='+self.name,'--format','{{.ID}}'])
         assert not raw.strip(),'owned active container after teardown'
         self.data['demo_teardown_no_active_owned_containers']=True;self.save()

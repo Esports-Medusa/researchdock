@@ -13,6 +13,8 @@ import sys
 import time
 import uuid
 
+from verifier_safety import owned_container, stop_owned_container
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 DOCKER = ["docker", "--context", "desktop-linux"]
@@ -34,6 +36,7 @@ class Run:
         self.api_process = None
         self.listener = None
         self.db_created = False
+        self.db_id = None
         self.data = {"run_id": self.name, "started": self.now(), "status": "RUNNING",
                      "commands": [], "checks": [], "python": sys.version.split()[0],
                      "source_sha256": {}}
@@ -41,7 +44,7 @@ class Run:
             for file in sorted((ROOT / directory).rglob("*")):
                 if file.suffix in (".py", ".sql", ".txt"):
                     self.data["source_sha256"][str(file.relative_to(ROOT))] = hashlib.sha256(file.read_bytes()).hexdigest()
-        for name in ("scripts/verify_api.py", "scripts/verify_api.sh", "tests/api_acceptance.py"):
+        for name in ("scripts/verify_api.py", "scripts/verifier_safety.py", "scripts/verify_api.sh", "tests/api_acceptance.py"):
             self.data["source_sha256"][name] = hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
         self.save()
 
@@ -72,8 +75,11 @@ class Run:
             code, out, err = None, "", f"{type(exc).__name__}: {exc}"
         number = len(self.data["commands"]) + 1
         for suffix, content in (("stdout", out), ("stderr", err)):
-            (self.folder / f"{number:04d}.{suffix}.txt").write_text("<private endpoint omitted>\n" if private else self.sanitize(content))
-        self.data["commands"].append({"argv": [str(arg) for arg in args], "started": started, "ended": self.now(),
+            (self.folder / f"{number:04d}.{suffix}.txt").write_text("<private output omitted>\n" if private else self.sanitize(content))
+        recorded = [str(arg) for arg in args]
+        if private and recorded[:len(DOCKER) + 2] == DOCKER + ["network", "inspect"]:
+            recorded = recorded[:len(DOCKER) + 2] + ["<private arguments omitted>"]
+        self.data["commands"].append({"argv": recorded, "started": started, "ended": self.now(),
                                       "exit_code": code, "stdout": f"{number:04d}.stdout.txt", "stderr": f"{number:04d}.stderr.txt"})
         self.save()
         if expected is not None and code != expected:
@@ -131,17 +137,27 @@ class Run:
         self.command(DOCKER + ["network", "create", "--label", "researchdock.run=" + self.name, self.network])
         self.volume = self.name + "-data"
         self.command(DOCKER + ["volume", "create", "--label", "researchdock.run=" + self.name, self.volume])
+        fmt = '{{.Name}} {{index .Labels "researchdock.run"}}'
+        _, ownership, _ = self.command(DOCKER + ["volume", "inspect", "--format", fmt, self.volume])
+        if ownership.split() != [self.volume, self.name]:
+            raise RuntimeError("database volume ownership mismatch")
         envfile = self.private / "postgres.env"
         with envfile.open("x") as handle:
             os.chmod(envfile, 0o600)
             handle.write("POSTGRES_DB=researchdock\nPOSTGRES_PASSWORD=" + self.passwords[0] + "\n")
         self.db_created = True  # Includes uncertain create/start outcomes in cleanup reconciliation.
-        self.command(DOCKER + ["run", "-d", "--name", self.name, "--label", "researchdock.run=" + self.name,
+        _, created, _ = self.command(DOCKER + ["run", "-d", "--name", self.name, "--label", "researchdock.run=" + self.name,
                                "--network", self.network,
                                "--platform", "linux/arm64", "--cpus", "1", "--memory", "512m",
                                "--publish", "127.0.0.1::5432", "--env-file", envfile,
                                "--mount", f"type=volume,src={self.volume},dst=/var/lib/postgresql/data", image_id])
-        _, address, _ = self.command(DOCKER + ["port", self.name, "5432/tcp"])
+        if not re.fullmatch("[0-9a-f]{64}", created.strip()):
+            raise RuntimeError("database container ID missing")
+        self.db_id = created.strip()
+        _, running = owned_container(self.command, DOCKER, self.db_id, "researchdock.run", self.name)
+        if not running:
+            raise RuntimeError("database container not running")
+        _, address, _ = self.command(DOCKER + ["port", self.db_id, "5432/tcp"])
         host, port = address.strip().rsplit(":", 1)
         if host != "127.0.0.1":
             raise RuntimeError("database port must be loopback-only")
@@ -242,15 +258,21 @@ class Run:
         self.stop_api()
         if self.listener:
             self.listener.close()
+        stopped = None
         if self.db_created:
-            _, present, _ = self.command(DOCKER + ["ps", "-a", "--filter", "name=^/" + self.name + "$", "--format", "{{.Names}}"])
-            if present.strip():
-                _, owner, _ = self.command(DOCKER + ["inspect", self.name, "--format", '{{index .Config.Labels "researchdock.run"}}'])
-                assert owner.strip() == self.name, "refusing non-owned container cleanup"
-                self.command(DOCKER + ["stop", "--time", "10", self.name], timeout=30)
-                _, running, _ = self.command(DOCKER + ["inspect", self.name, "--format", "{{.State.Running}}"])
-                assert running.strip() == "false", "database stop not confirmed"
-        self.data["retained_resources"] = {"stopped_container": self.name if self.db_created else None,
+            # A failed run command may have created a DB without returning its ID.
+            reference = self.db_id
+            if reference is None:
+                _, present, _ = self.command(DOCKER + ["ps", "-a", "--no-trunc", "--filter",
+                                                       "name=^/" + self.name + "$", "--format", "{{.ID}}"])
+                if present.strip() and not re.fullmatch("[0-9a-f]{64}", present.strip()):
+                    raise RuntimeError("ambiguous database container identity")
+                reference = present.strip()
+            if reference:
+                stopped = stop_owned_container(self.command, DOCKER, reference, "researchdock.run",
+                                               self.name, timeout=10)
+        self.data["retained_resources"] = {"stopped_container": self.name if stopped else None,
+                                           "stopped_container_id": stopped,
                                            "volume": getattr(self, "volume", None), "network": getattr(self, "network", None),
                                            "credentials": ".local/api-dev/" + self.name}
 

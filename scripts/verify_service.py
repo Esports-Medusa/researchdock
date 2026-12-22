@@ -20,7 +20,8 @@ import psycopg
 
 from verify_permissions import PermissionsRun
 from verify_api import Run, ROOT, DOCKER
-from verify_worker import BASE
+from local_images import BASE, POSTGRES, resolve, build
+from verifier_safety import used_ipv4_networks
 from service_cases import ServiceCases
 from service_agent import runtime
 
@@ -43,6 +44,8 @@ class ServiceRun(ServiceCases,PermissionsRun):
         super().__init__();self.passwords.append(secrets.token_urlsafe(32));self.agent=None;self.agent_entries=[];self.fixture_dir=self.private/'gates';self.fixture_dir.mkdir()
         self.record_lock=threading.RLock();self.serial=0
         self.data.update(kind='M3S first real Service vertical slice',service_http=[],service_cases=[],service_timeline=[],scope='fixed local v1; no update rollback UI or full agent restart inventory',agent_processes=self.agent_entries)
+        for key in ('baseline', 'fault_image_baseline'):
+            self.data.pop(key, None)
         for base in ('service_agent','services/http_example'):
             for f in (ROOT/base).rglob('*'):
                 if f.is_file() and '__pycache__' not in f.parts:self.data['source_sha256'][str(f.relative_to(ROOT))]=hashlib.sha256(f.read_bytes()).hexdigest()
@@ -64,7 +67,15 @@ class ServiceRun(ServiceCases,PermissionsRun):
         return super().command(args,**kwargs)
 
     def environment(self):
-        self.command(['git','ls-files','--','runs','.local'])
+        if (ROOT / '.git').exists():
+            _, tracked, _ = self.command(['git','ls-files','--','runs','.local'])
+            if set(tracked.splitlines()) - {'runs/README.md'}:
+                raise RuntimeError('raw evidence or private paths tracked')
+        self.data['source_mode'] = 'checkout' if (ROOT / '.git').exists() else 'export'
+        _, endpoint, _ = self.command(['docker','context','inspect','desktop-linux','--format',
+                                       '{{.Endpoints.docker.Host}}'], private=True)
+        if not endpoint.startswith('unix://'):
+            raise RuntimeError('local Docker Unix endpoint required')
         self.command([sys.executable,'-m','pip','check'])
         self.command([sys.executable,'-m','unittest','discover','-s','tests','-p','test_service*.py'])
         self.command(DOCKER+['info','--format','{{.NCPU}} {{.MemTotal}} {{.ServerVersion}}'])
@@ -72,12 +83,12 @@ class ServiceRun(ServiceCases,PermissionsRun):
         self.save()
 
     def postgres(self):
-        _,listing,_=self.command(DOCKER+['network','ls','--format','{{.ID}}'])
-        _,raw,_=self.command(DOCKER+['network','inspect']+listing.split())
-        used=[ipaddress.ip_network(c['Subnet']) for n in json.loads(raw) for c in (n.get('IPAM',{}).get('Config') or []) if c.get('Subnet')]
-        self.db_subnet=next(str(c) for i in range(256) if not any((c:=ipaddress.ip_network(f'10.205.{i}.0/28')).overlaps(n) for n in used if n.version==4))
-        old=json.loads((ROOT/'runs/researchdock-api-20261201T154304-84a78c26/results.json').read_text())
-        Run.postgres(self,image_id=old['database_image']['id'])
+        used = used_ipv4_networks(self.command, DOCKER)
+        pool = (ipaddress.ip_network(f'10.205.{i}.0/28') for i in range(256))
+        self.db_subnet = next((str(net) for net in pool if not any(net.overlaps(n) for n in used)), None)
+        if not self.db_subnet:
+            raise RuntimeError('no free isolated database subnet')
+        Run.postgres(self, image_id=resolve(self, POSTGRES))
 
     def migration(self):
         super().migration()
@@ -87,20 +98,21 @@ class ServiceRun(ServiceCases,PermissionsRun):
             conn.execute('GRANT USAGE ON ALL SEQUENCES IN SCHEMA researchdock TO researchdock_control')
 
     def image(self):
-        super().image();self.stop_api()
-        tag=self.image_tag('http-v1')
-        local_base=self.image_tag('cached-python-base')
-        self.command(DOCKER+['tag',self.normal_image,local_base])
-        self.command(DOCKER+['build','--pull=false','--network','none','--platform','linux/arm64','--build-arg','BASE_IMAGE='+local_base,'-t',tag,'services/http_example'],timeout=120)
-        _,out,_=self.command(DOCKER+['image','inspect',tag,'--format','{{.Id}} {{.Config.User}}'])
-        image,user=out.split();assert user=='10001:10001'
+        self.fault_base = self.image_tag('cached-python-base')
+        self.command(DOCKER + ['tag', resolve(self, BASE), self.fault_base])
+        stats = build(self, 'statistics', 'tasks/statistics')
+        self.data['statistics_image'] = stats
+        self.normal_image = stats['id']
+        self.configure_execution(self.normal_image)
+        self.stop_api()
+        self.data['service_image'] = build(self, 'http-v1', 'services/http_example')
+        image = self.data['service_image']['id']
         self.control['services']=dict(image=image,members={'example':['user-a','user-b']},agent_tokens={self.passwords[9]:'service-agent'})
         self.private_json('control.json',self.control)
         api_config=json.loads((self.private/'api.json').read_text());api_config['control_config']=str(self.control_file)
         self.private_json('api.json',api_config);self.start_api()
         self.agent_config=dict(url=self.url,token=self.passwords[9],deployment=self.name,image=image,fixture_dir=str(self.fixture_dir),evidence_log=str(self.folder/'agent-events.jsonl'),execution_log=str(self.folder/'service-docker.jsonl'))
         self.agent_file=self.private_json('service-agent.json',self.agent_config)
-        self.data['service_image']=dict(id=image,platform='linux/arm64',user=user,base=self.normal_image,base_provenance='accepted statistics image supplies cached Python; Service overrides entrypoint')
         self.save()
 
     def api(self,method,path,body=None,role='A',key=None,expected=200):
@@ -251,19 +263,25 @@ class ServiceRun(ServiceCases,PermissionsRun):
             with urlopen(url,timeout=1) as r:return json.load(r).get('revision')=='v1'
         except OSError:return False
 
-    def cleanup(self):
+    def _cleanup_workloads(self):
         self.stop_agent()
-        # Only this deployment's owned Service containers/networks. DB quarantine remains untouched.
-        _,raw,_=self.command(DOCKER+['ps','-a','--filter','label=researchdock.deployment='+self.name,'--format','{{.ID}}'])
-        for cid in raw.split():
-            self.command(DOCKER+['stop','--time','2',cid],expected=None);self.command(DOCKER+['rm',cid])
-        _,raw,_=self.command(DOCKER+['network','ls','--filter','label=researchdock.deployment='+self.name,'--format','{{.ID}}'])
-        for nid in raw.split():self.command(DOCKER+['network','rm',nid])
+        super()._cleanup_workloads()
+        # Only empty networks for this deployment. DB quarantine remains untouched.
+        selector = ['--filter', 'label=researchdock.deployment=' + self.name, '--format', '{{.ID}}']
+        _, raw, _ = self.command(DOCKER + ['network', 'ls', '--no-trunc'] + selector)
+        for nid in raw.split():
+            fmt = '{{.Id}} {{index .Labels "researchdock.deployment"}} {{len .Containers}}'
+            _, proof, _ = self.command(DOCKER + ['network','inspect','--format',fmt,nid])
+            if not re.fullmatch('[0-9a-f]{64}', nid) or proof.split() != [nid,self.name,'0']:
+                raise RuntimeError('unverified or occupied Service network')
+            self.command(DOCKER + ['network','rm',nid])
         if hasattr(self,'admin_dsn'):
             with psycopg.connect(self.admin_dsn) as c:
                 try:
                     self.data['final_service_held']=c.execute('SELECT count(*) FROM researchdock.service_runtimes WHERE held').fetchone()[0]
                 except psycopg.errors.UndefinedTable:pass
+
+    def cleanup(self):
         super().cleanup()
         for f in self.folder.rglob('*'):
             if f.is_file():assert all(p.encode() not in f.read_bytes() for p in self.passwords),'credential in evidence'

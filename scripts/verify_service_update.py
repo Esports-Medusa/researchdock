@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 from verify_service import ServiceRun
+from local_images import build
 import psycopg
 from service_agent import runtime
 from verify_api import ROOT, DOCKER
@@ -30,11 +31,10 @@ class UpdateRun(ServiceRun):
 
     def image(self):
         super().image();self.stop_api()
-        tag=self.image_tag('http-v2')
-        self.command(DOCKER+['build','--pull=false','--network','none','--platform','linux/arm64',
-                            '--build-arg','BASE_IMAGE='+self.image_tag('cached-python-base'),'-t',tag,'services/http_example_v2'],timeout=120)
-        _,out,_=self.command(DOCKER+['image','inspect',tag,'--format','{{.Id}} {{.Config.User}}'])
-        v2,user=out.split();assert user=='10001:10001' and v2!=self.control['services']['image']
+        self.data['service_image_v2'] = build(self, 'http-v2', 'services/http_example_v2')
+        v2 = self.data['service_image_v2']['id']
+        if v2 == self.control['services']['image']:
+            raise RuntimeError('distinct Service images required')
         self.control['services']['images']=dict(v1=self.control['services']['image'],v2=v2)
         self.private_json('control.json',self.control);self.start_api()
         self.data['service_images']=self.control['services']['images'];self.save()
@@ -89,6 +89,22 @@ class UpdateRun(ServiceRun):
         self.api('POST','/service-control/report',stale,role='agent',expected=409)
         self.data['update_identity']['update_operation_id']=self.update;self.save()
 
+    def verify_old_absent(self):
+        """Require successful, scoped inventories before admitting the replacement."""
+        name, network = runtime.name(self.old), runtime.network(self.old)
+        for selector in ('id=' + self.old_cid, 'name=^/' + name + '$'):
+            _, rows, _ = self.command(DOCKER + ['ps', '-a', '--no-trunc', '--filter', selector,
+                                                 '--format', '{{.ID}}'])
+            if rows.strip():
+                raise RuntimeError('old Service container still present')
+        _, networks, _ = self.command(DOCKER + ['network', 'ls', '--filter', 'name=' + network,
+                                               '--format', '{{.Name}}'])
+        if network in networks.splitlines():
+            raise RuntimeError('old Service network still present')
+        self.data['update_old_absence'] = dict(container_id=self.old_cid, name=name, network=network,
+                                               inventory_verified=True, at=self.now())
+        self.save()
+
     def prepare_v2(self):
         """Finish old cleanup/FIFO and hold the new runtime before any probe."""
         self.release_gate(self.stop_gate)
@@ -98,8 +114,7 @@ class UpdateRun(ServiceRun):
         view,ops=self.point('old cleaned; new execution waits behind Job',self.sid,503,None)
         assert ops[-1]['phase']=='WAITING_CAPACITY' and ops[-1]['reason']=='WAITING_JOB_QUEUE'
         assert not view['reservation']['held'] and self.counts(self.sid)==(2,1,0)
-        self.command(DOCKER+['ps','-a','--no-trunc','--format','{{.ID}} {{.Names}}'])
-        self.command(DOCKER+['network','ls','--format','{{.Name}}'])
+        self.verify_old_absent()
         result=self.finish(self.launch());assert result['job_id']==self.job and result['status']=='SUCCEEDED'
         self.wait(lambda:self.db_runtime(self.sid)['id']!=__import__('uuid').UUID(self.old['runtime_id']),'new runtime acquired via normal admission')
         new=self.db_runtime(self.sid);self.new_id=str(new['id'])

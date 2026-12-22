@@ -172,7 +172,7 @@ class ServiceCases:
         self.api('GET',f'/services/{sid}/http',expected=503)
         assert self.api('GET',f'/services/{sid}/operations')['operations'][0]['state']=='SUCCEEDED'
         # Existing Job fixture is independently owned, long-lived and shares the budget.
-        self.select_image(self.timeout_image)
+        self.fault_image('timeout')
         job=self.submit('service-sentinel',user=1,cpu=1,memory_mb=128,time_limit_s=300)
         claim=self.http('POST','/control/claim',{},worker=True)
         assert claim['job_id']==job
@@ -187,7 +187,7 @@ class ServiceCases:
         self.data['service_cases'].append(dict(name='unexpected exit0 retains capacity and cleanup preserves unrelated Job',status='PASSED',service_id=sid));self.save()
 
     def job_blocks_service(self):
-        self.stop_agent();self.select_image(self.timeout_image)
+        self.stop_agent();self.fault_image('timeout')
         job=self.submit('job-blocks-service',cpu=2,memory_mb=1024,time_limit_s=300)
         claim=self.http('POST','/control/claim',{},worker=True)
         from worker import runtime as job_runtime

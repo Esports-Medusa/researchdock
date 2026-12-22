@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import threading
 import time
+from verifier_safety import used_ipv4_networks
 from verify_ui import UIRun
 from verify_api import ROOT, DOCKER
 from worker import runtime
@@ -27,12 +28,9 @@ class DemoRun(UIRun):
     def postgres(self):
         # Historical retained runs exhaust Engine's automatic address pools.
         # Explicit IPAM affects only the newly created demo network.
-        _, listing, _ = self.command(DOCKER+['network','ls','--format','{{.ID}}'])
-        _, raw, _ = self.command(DOCKER+['network','inspect']+listing.split())
-        used=[ipaddress.ip_network(c['Subnet']) for n in json.loads(raw)
-              for c in (n.get('IPAM',{}).get('Config') or []) if c.get('Subnet')]
-        self.demo_subnet=next(str(candidate) for index in range(256)
-            if not any((candidate:=ipaddress.ip_network(f'10.203.{index}.0/28')).overlaps(n) for n in used if n.version==4))
+        used = used_ipv4_networks(self.command, DOCKER)
+        candidates = (ipaddress.ip_network(f'10.203.{i}.0/28') for i in range(256))
+        self.demo_subnet = next(str(net) for net in candidates if not any(net.overlaps(n) for n in used))
         self.data['demo_network_policy']=dict(subnet=self.demo_subnet,scope='new owned network only; no deletion or global change')
         super().postgres()
 

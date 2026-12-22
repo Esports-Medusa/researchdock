@@ -1,4 +1,5 @@
 """Built Service Vue view in installed Chrome with real API/agent/Engine fixtures."""
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -81,7 +82,7 @@ class ServiceUIRun(FailedUpdateRun):
             url=runtime.proxy_url(self.restored,self.agent_config)
             self.wait(lambda:self.raw_health(url),'actual restored root ready')
             self.restored_cid=runtime.inspect(self.restored,self.agent_config)['container_id']
-            self.command(DOCKER+['kill','--signal','SIGUSR1',runtime.name(self.restored)])
+            self.command(DOCKER+['kill','--signal','SIGUSR1',self.restored_cid])
             def health503():
                 try:
                     with urlopen(url+'/healthz',timeout=1):return False
@@ -100,7 +101,7 @@ class ServiceUIRun(FailedUpdateRun):
             assert op['state']=='FAILED' and op['reason']=='ROLLBACK_FAILED'
             self.failed_rollback=op
             assert self.stable_chain()==self.before_rollback_chain
-            self.command(DOCKER+['kill','--signal','SIGUSR2',runtime.name(self.restored)])
+            self.command(DOCKER+['kill','--signal','SIGUSR2',self.restored_cid])
             return dict(rollback_id=self.rollback,already_failed=True,signal='SIGUSR2',same_container_id=self.restored_cid)
         if action=='arm-stop':
             self.stop_gate=self.gate(self.restored_id,'before_cleanup');return dict(prepared='before actual cleanup')
@@ -162,17 +163,36 @@ class ServiceUIRun(FailedUpdateRun):
                 if p.is_file():assert all(s.encode() not in p.read_bytes() for s in self.passwords),'credential in evidence/build'
         self.data['credential_scan_passed']=True;self.save()
 
-    def cleanup(self):
+    def stop_browser(self):
         if self.browser_process and self.browser_process.poll() is None:
-            self.browser_process.terminate();self.browser_process.wait(timeout=10)
+            self.browser_process.terminate()
+            try:
+                self.browser_process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.browser_process.kill()
+                self.browser_process.wait(timeout=5)
+        log = self.private / 'service-browser.log'
+        if log.exists():
+            (self.folder / log.name).write_text(self.sanitize(log.read_text()))
+
+    def stop_preview(self):
         if self.preview and self.preview.poll() is None:
-            os.killpg(self.preview.pid,signal.SIGTERM);self.preview.wait(timeout=10)
+            os.killpg(self.preview.pid, signal.SIGTERM)
+            try:
+                self.preview.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                os.killpg(self.preview.pid, signal.SIGKILL)
+                self.preview.wait(timeout=5)
         if self.preview:
-            self.data['preview_process'].update(ended=self.now(),exit_code=self.preview.returncode)
-            (self.folder/'ui-preview.log').write_text(self.sanitize(self.preview_log.read_text()))
-        super().cleanup()
-        if (self.private/'service-browser.log').exists():
-            (self.folder/'service-browser.log').write_text(self.sanitize((self.private/'service-browser.log').read_text()))
+            self.data['preview_process'].update(ended=self.now(), exit_code=self.preview.returncode)
+            (self.folder / 'ui-preview.log').write_text(self.sanitize(self.preview_log.read_text()))
+
+    def cleanup(self):
+        # Attempt every owned cleanup even if another process or log fails.
+        with ExitStack() as stack:
+            stack.callback(super().cleanup)
+            stack.callback(self.stop_preview)
+            stack.callback(self.stop_browser)
 
     def run(self):
         return self.run_checks([self.environment,self.postgres,self.migration,self.image,self.fixtures,self.ui_server,self.browser],

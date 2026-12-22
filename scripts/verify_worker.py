@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
 from verify_api import Run, ROOT, DOCKER
+from verifier_safety import stop_owned_container
 
 GATES = ['project dependency environment', 'verifier failure-reporting regression', 'isolated real PostgreSQL',
          'attempt migration and separated roles', 'immutable ARM64 statistics image',
@@ -33,7 +34,7 @@ class WorkerRun(Run):
         self.passwords.extend(secrets.token_urlsafe(32) for _ in range(3))
         for directory in ('worker', 'tasks/statistics', 'scripts', 'tests'):
             for file in sorted((ROOT / directory).rglob('*')):
-                if file.suffix in ('.py', '.sh') or file.name in ('Dockerfile', '.dockerignore'):
+                if file.suffix in ('.py', '.sh', '.csv') or file.name in ('Dockerfile', '.dockerignore'):
                     self.data['source_sha256'][str(file.relative_to(ROOT))] = hashlib.sha256(file.read_bytes()).hexdigest()
         self.save()
 
@@ -224,7 +225,7 @@ class WorkerRun(Run):
         context.mkdir()
         (context / 'fault.py').write_bytes((ROOT / 'tests/worker_fault.py').read_bytes())
         (context / 'stats_cli.py').write_bytes((ROOT / 'tasks/statistics/stats_cli.py').read_bytes())
-        (context / 'Dockerfile').write_text('FROM ' + BASE + '\nCOPY fault.py stats_cli.py /app/\nUSER 10001:10001\nENTRYPOINT ["python","/app/fault.py","' + mode + '"]\n')
+        (context / 'Dockerfile').write_text('FROM ' + getattr(self, 'fault_base', BASE) + '\nCOPY fault.py stats_cli.py /app/\nUSER 10001:10001\nENTRYPOINT ["python","/app/fault.py","' + mode + '"]\n')
         tag = self.image_tag(mode)
         self.command(DOCKER + ['build', '--platform', 'linux/arm64', '-t', tag, context], timeout=600)
         _, out, _ = self.command(DOCKER + ['image', 'inspect', tag, '--format', '{{.Id}}'])
@@ -339,6 +340,14 @@ class WorkerRun(Run):
                 raise AssertionError('database allowed terminal rewrite')
 
     def cleanup(self):
+        try:
+            if self.db_created:
+                self._cleanup_workloads()
+        finally:
+            # A workload ownership failure must not strand the API and database.
+            super().cleanup()
+
+    def _cleanup_workloads(self):
         for process, entry, log in self.processes:
             if process.poll() is None:
                 process.terminate()
@@ -351,20 +360,15 @@ class WorkerRun(Run):
             entry.setdefault('ended', self.now())
             entry['cleanup_observed_at'] = self.now()
         # Only this run's labeled task containers; preserve artifacts and database.
-        _, names, _ = self.command(DOCKER + ['ps', '-a', '--filter', 'label=researchdock.deployment=' + self.name, '--format', '{{.Names}}'])
-        for name in names.splitlines():
-            _, owner, _ = self.command(DOCKER + ['inspect', name, '--format', '{{index .Config.Labels "researchdock.deployment"}}'])
-            assert owner.strip() == self.name
-            self.command(DOCKER + ['stop', '--time', '2', name])
-            _, state, _ = self.command(DOCKER + ['inspect', name, '--format', '{{.State.Running}}'])
-            assert state.strip() == 'false'
-            self.command(DOCKER + ['rm', name])
+        _, ids, _ = self.command(DOCKER + ['ps', '-a', '--no-trunc', '--filter',
+                                          'label=researchdock.deployment=' + self.name, '--format', '{{.ID}}'])
+        for identity in ids.split():
+            stop_owned_container(self.command, DOCKER, identity, 'researchdock.deployment', self.name, remove=True)
         if hasattr(self, 'completed'):
             from tasks.statistics.validate_output import validate_output
             job, attempt = self.completed
             assert validate_output(self.folder / 'artifacts' / job / attempt, 0)
             self.data['success_artifacts_after_container_removal'] = True
-        super().cleanup()
 
     def run(self):
         operations = [self.dependencies, self.verifier_regression, self.postgres, self.migration, self.image,

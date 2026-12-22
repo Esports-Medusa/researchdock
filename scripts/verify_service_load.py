@@ -1,4 +1,5 @@
 """Fixed Service/Job mixed workload; real API, Engine and committed DB ledger."""
+from contextlib import ExitStack
 import csv
 from datetime import datetime
 import hashlib
@@ -7,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import sys
 import threading
 import time
@@ -15,13 +17,15 @@ import psycopg
 from psycopg.rows import dict_row
 from verify_api import ROOT, DOCKER
 from verify_service import ServiceRun, BODY
+from verifier_safety import owned_container, stop_owned_container
 from service_agent import runtime
 
+SENTINEL_LABEL = 'researchdock.load-sentinel'
 P=json.loads((ROOT/'tests/m3s_load_protocol.json').read_text())
 
 class LoadRun(ServiceRun):
     def __init__(self,index):
-        super().__init__();self.sampler=None;self.sentinel=None;self.sentinel_created=False
+        super().__init__();self.sampler=None;self.sentinel=None;self.sentinel_id=None
         self.data.update(kind='M3S fixed mixed Service workload',round=index,protocol=P,submissions=[],load_http=[])
         for name in ('tests/m3s_load_protocol.json','tests/service_update_ledger.sql'):
             self.data['source_sha256'][name]=hashlib.sha256((ROOT/name).read_bytes()).hexdigest()
@@ -45,26 +49,41 @@ class LoadRun(ServiceRun):
 
     def sample(self,phase,status):
         start=time.monotonic();record=dict(phase=phase,started=self.now(),status=None)
+        path = f'/services/{self.sid}/http'
+        with self.record_lock:
+            offset = len(self.data['service_http'])
         try:
-            value=self.api('GET',f'/services/{self.sid}/http',expected=status)
-            record['status']=status
+            value = self.api('GET', path, expected=status)
             if status==200:assert value==dict(service='http-example',revision='v1',message='service-a')
             else:assert value['detail']['code']=='SERVICE_NOT_READY'
         except Exception as exc:
             record['error']=type(exc).__name__;raise
         finally:
             record['duration_s']=time.monotonic()-start
-            with self.record_lock:self.data['load_http'].append(record);self.save()
+            with self.record_lock:
+                traces = [v for v in self.data['service_http'][offset:] if v['path'] == path]
+                if len(traces) == 1:
+                    record.update(status=traces[0]['status'], trace_id=traces[0]['trace_id'])
+                else:
+                    record.setdefault('error', 'AmbiguousSampleTrace')
+                self.data['load_http'].append(record)
+                self.save()
 
     def sentinel_alive(self):
-        _,raw,_=self.command(DOCKER+['inspect',self.sentinel,'--format','{{.Id}} {{.State.Running}}'])
-        cid,state=raw.split();assert state=='true'
-        return cid
+        identity, running = owned_container(self.command, DOCKER, self.sentinel_id, SENTINEL_LABEL, self.name)
+        if not running:
+            raise RuntimeError('load sentinel is not running')
+        return identity
 
     def setup_service(self):
-        self.sentinel=self.image_tag('load-sentinel')
-        self.command(DOCKER+['run','-d','--name',self.sentinel,'--label','researchdock.load-sentinel='+self.name,'--network','none','--cpus','0.1','--memory','32m','--entrypoint','python',self.normal_image,'-c','import time; time.sleep(300)'])
-        self.sentinel_created=True;self.sentinel_id=self.sentinel_alive()
+        self.sentinel = self.image_tag('load-sentinel')
+        _, created, _ = self.command(DOCKER + ['run', '-d', '--name', self.sentinel, '--label',
+            SENTINEL_LABEL + '=' + self.name, '--network', 'none', '--cpus', '0.1', '--memory', '32m',
+            '--entrypoint', 'python', self.normal_image, '-c', 'import time; time.sleep(300)'])
+        if not re.fullmatch('[0-9a-f]{64}', created.strip()):
+            raise RuntimeError('missing immutable load sentinel ID')
+        self.sentinel_id = created.strip()
+        self.data['load_sentinel_id'] = self.sentinel_alive()
         start=time.monotonic()
         accepted=self.api('POST','/services',BODY,key='load-service',expected=202);self.sid=accepted['service_id']
         self.data['submissions'].append(dict(kind='Service',key='load-service',id=self.sid,operation_id=accepted['operation_id']))
@@ -95,7 +114,7 @@ class LoadRun(ServiceRun):
         self.data['capacity_denial']=why
         assert self.sampler.is_alive(),'small Job must complete inside ready sampling window'
         self.data['small_completed_within_sampling']=True
-        _,stats,_=self.command(DOCKER+['stats','--no-stream','--format','{{.Name}} {{.CPUPerc}} {{.MemUsage}}',self.sentinel,runtime.name(self.assignment)])
+        _,stats,_=self.command(DOCKER+['stats','--no-stream','--format','{{.Name}} {{.CPUPerc}} {{.MemUsage}}',self.sentinel_id,self.data['running_identity']['container_id']])
         self.data['docker_resource_sample']=stats.strip();self.sampler.join(timeout=30);assert not self.sampler.is_alive() and not self.data['sampler_errors']
         assert len([v for v in self.data['load_http'] if v['phase']=='ready'])==100
         self.save()
@@ -111,7 +130,7 @@ class LoadRun(ServiceRun):
         self.release_gate(gate);self.wait(lambda:self.view(self.sid)['effective_state']=='STOPPED','confirmed Service STOP')
         self.data['stop_s']=time.monotonic()-start;self.data['stopped_service']=self.view(self.sid)
         assert not self.data['stopped_service']['reservation']['held']
-        assert self.sentinel_alive()==self.sentinel_id
+        self.sentinel_alive()
         self.data['sentinel_survived_stop']=True
         for _ in range(5):self.sample('stopped',503)
         self.stop_agent()
@@ -165,19 +184,50 @@ class LoadRun(ServiceRun):
         assert peak==dict(cpu=2,memory_mb=512,services=1) and ledger[-1]['cpu']==ledger[-1]['memory_mb']==0
         for name,value in [('reservation-ledger.json',ledger),('service-events.json',events),('reconciled-records.json',dict(services=services,operations=ops,runtimes=runtimes,jobs=jobs,attempts=attempts))]:
             (self.folder/name).write_text(self.sanitize(json.dumps(value,default=str,indent=2))+'\n')
-        samples=self.data['load_http'];assert len(samples)==107 and sum(v['status']==200 for v in samples)==100 and sum(v['status']==503 for v in samples)==7
-        assert not any('error' in v for v in samples)
-        self.data.update(reconciled=dict(services=1,operations=2,runtimes=1,jobs=2,attempts=2,artifacts=len(artifacts)),peak_reserved=peak,final_reserved=dict(cpu=0,memory_mb=0),artifacts=artifacts,job_timings=timings,http_summary=dict(ok200=100,expected503=7,unexpected_errors=0,max_latency_s=max(v['duration_s'] for v in samples)))
+        samples = self.data['load_http']
+        summary = dict(ok200=sum(v['status'] == 200 for v in samples),
+                       expected503=sum(v['status'] == 503 for v in samples),
+                       unexpected_errors=sum('error' in v or v['status'] not in (200, 503) for v in samples),
+                       max_latency_s=max((v['duration_s'] for v in samples), default=None))
+        self.data.update(reconciled=dict(services=len(services), operations=len(ops), runtimes=len(runtimes),
+                                         jobs=len(jobs), attempts=len(attempts), artifacts=len(artifacts)),
+                         peak_reserved=peak, final_reserved=dict(cpu=ledger[-1]['cpu'], memory_mb=ledger[-1]['memory_mb']),
+                         artifacts=artifacts, job_timings=timings, http_summary=summary)
         self.save()
+        assert len(samples) == 107 and summary['ok200'] == 100 and summary['expected503'] == 7
+        assert summary['unexpected_errors'] == 0 and len({v['trace_id'] for v in samples}) == len(samples)
+
+    def stop_sampler(self):
+        if self.sampler:
+            self.sampler.join(timeout=30)
+            if self.sampler.is_alive():
+                raise RuntimeError('HTTP sampler still active')
+
+    def remove_sentinel(self):
+        if not self.sentinel:
+            return
+        identity = self.sentinel_id
+        if identity is None:
+            # Docker may have created the fixture even if run failed to return its ID.
+            _, ids, _ = self.command(DOCKER + ['ps', '-a', '--no-trunc', '--filter',
+                'name=^/' + self.sentinel + '$', '--filter', 'label=' + SENTINEL_LABEL + '=' + self.name,
+                '--format', '{{.ID}}'])
+            if not ids.strip():
+                return
+            if not re.fullmatch('[0-9a-f]{64}', ids.strip()):
+                raise RuntimeError('ambiguous load sentinel identity')
+            identity = ids.strip()
+        stop_owned_container(self.command, DOCKER, identity, SENTINEL_LABEL, self.name, remove=True)
+        _, raw, _ = self.command(DOCKER + ['ps', '-a', '--filter', 'id=' + identity, '--format', '{{.ID}}'])
+        if raw.strip():
+            raise RuntimeError('sentinel cleanup not confirmed')
+        self.data['sentinel_removed'] = True
 
     def cleanup(self):
-        if self.sampler:self.sampler.join(timeout=30)
-        if self.sentinel_created:
-            self.command(DOCKER+['rm','-f',self.sentinel])
-            _,raw,_=self.command(DOCKER+['ps','-a','--filter','name=^/'+self.sentinel+'$','--format','{{.ID}}'])
-            assert not raw.strip(),'sentinel cleanup not confirmed'
-            self.data['sentinel_removed']=True
-        super().cleanup()
+        with ExitStack() as stack:
+            stack.callback(super().cleanup)
+            stack.callback(self.remove_sentinel)
+            stack.callback(self.stop_sampler)
 
     def run(self):
         return self.run_checks([self.environment,self.postgres,self.migration,self.image,self.setup_service,self.jobs_and_boundary,self.stop_and_drain,self.audit],['environment','PostgreSQL','schema ledger','images API','ready Service HTTP stream','mixed Jobs and capacity denial','owner STOP release and drain','complete reconciliation','owned cleanup'])

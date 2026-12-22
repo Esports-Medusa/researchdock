@@ -21,6 +21,7 @@ class VerifierTests(unittest.TestCase):
         self.runner.folder = self.runner.private = Path(self.temp.name)
         self.runner.passwords = ['synthetic-secret-for-redaction']
         self.runner.api_process = None
+        self.runner.db_created = True
         self.runner.data = dict(commands=[], checks=[])
 
     def test_cleanup_preserves_completed_time_and_records_new_observation(self):
