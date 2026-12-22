@@ -294,6 +294,37 @@ Append actual work using `DL-YYYYMMDD-NNN`, real timestamps with UTC offset, and
 - **Not executed:** No history rewrite, forced update, deletion, new repository, global Git change, Pages, cloud deployment, paid resource or CI secret setup. At this entry the documentation updates have not yet been committed/pushed; initial synchronization was already completed in DL-20261030-003.
 - **Open issues:** Validate these three documentation diffs, explicitly stage/commit/push them, then verify final remote/local SHA and actual public visibility. No unresolved disclosure finding remains after the user's explicit email acceptance.
 
+## DL-20261031-001
+
+- **Time:** 2026-10-31T00:55:15+08:00; Asia/Shanghai (UTC+08:00).
+- **Objective:** Re-scope ResearchDock planning to the user's accepted small-team internal PaaS direction with reproducible Jobs and bounded stateless Services, without implementing features.
+- **Changes:** Updated README, PLAN, PHASE_01, STATUS and stable reliability rules in AGENTS; appended Accepted ADR-007 and dated partial-supersession notes to ADR-002/003/005 without erasing their original decisions. Kept M0–M7, inserted M3S before M4, and appended P1-09 with an explicit earlier execution order. PLAN now owns shared concepts, distinct lifecycles, Service desired/observed/operation state and health/update/rollback failure/cleanup guards. Deferred charts/UI polish/real-time logs while preserving permission, state, resource and recovery gates. Recorded the independent large-operations project boundary only. Added an applicability note after the unchanged evaluation protocol, without changing task prompts/results/freeze standards.
+- **Checks executed:** Read current instructions, README, plan/phase/status/ADRs/log and AI evaluation records/specifications; inventoried Markdown and searched for architecture/learning and large-scale operations commitments. Checked repository root/main, status and commit history; worktree initially clean. Ran `git diff --check` and custom static checks of 13 Markdown files, 82 local links/anchors, M0–M7 plus M3S, P1-01–09, ADR-001–007 and ADR-007 fields/status; recomputed milestone totals, deferred/additional hours, separate evaluation allowance and Phase 01 arithmetic. Compared task prompts, result template, benchmark freeze guidance, environment record and seven implementation markers byte-for-byte to HEAD. Verified the original log remains an unchanged prefix, index empty and HEAD unchanged. Two initial validator assertions were too broad/literal (counting both milestone and estimate tables; expecting a different capacity phrase); corrected the checker, not the requirements, and reran successfully.
+- **Observed results:** Static checks passed. Existing repository contains documentation/scaffolding only, three prior commits and no runtime/model-evaluation evidence. No existing multi-cluster/network-simulation/massive-Agent goal was found to remove, so no fictitious savings were credited. Revised base is 178–234 hours (old 140–180 minus 8–11 deferred plus 46–65 added), separate AI evaluation 6–10, combined 184–244; Phase 01 is 32–43. Service is Planned / Not implemented; the conceptual design does not complete P1-09 learning or M1. Existing Git history and evaluation evidence remain intact.
+- **Not executed:** No business implementation, dependency installation, environment recheck, cloud purchase/deployment, independent-project creation, model preparation/run/rerun, staging, commit, push or remote-settings change. Historical GitHub visibility and environment observations were retained with their original evidence dates, not revalidated as current measurements.
+- **Open issues:** Next minimal task is the P1-09 lifecycle/permission/failure walkthrough, then P1-02 actual candidate confirmation and P1-03 self-checked/frozen benchmark preparation. Runtime prerequisites remain unverified beyond the dated environment inspection. M3S must later define concrete health/freshness thresholds and execute its own release/rollback/cleanup gates; B1–B3 cannot substitute for those gates.
+
+## DL-20261031-002
+
+- **Time:** 2026-10-31T01:00:51+08:00; Asia/Shanghai (UTC+08:00).
+- **Objective:** Start the P1-09 guided Job/Service conceptual review without implementing Services or claiming learner acceptance.
+- **Changes:** Added a minimal rule/state/permission/failure comparison and three unanswered scenario prompts to the existing PLAN. Marked design-material preparation separately from pending user understanding in Phase 01 and STATUS. Prioritized container-environment confirmation after discussion and before actual runtime benchmarks/M1. Preserved all eight preexisting modified files; no new plan or raw session record.
+- **Checks executed:** Read AGENTS, STATUS, PHASE_01 and relevant PLAN/ADR/log evidence; checked cwd/repository root and working-tree state. Inspected distinct lifecycle rules and dependencies. Static document checks are performed before handing the questions to the user.
+- **Observed results:** Documentation baseline is available, but M0 prerequisites remain partial. Conceptual material is prepared. User answers, corrections and understanding acceptance for P1-09-Q1–Q3 are not yet observed; P1-09 remains unchecked. Runtime readiness relies only on dated prior observations until rechecked.
+- **Not executed:** No learner pass/grade, scenario answer on the user's behalf, runtime test, dependency installation, business implementation, cloud deployment, benchmark run, staging, commit or push.
+- **Open issues:** Await the user's three judgments, then explain/correct and record only agreed conclusions. Next dependency is confirming a usable container environment (CLI versus daemon versus Compose), followed by candidate configuration and self-checked/frozen runtime benchmarks/M1 under existing authorization boundaries.
+
+## DL-20261031-003
+
+- **Time:** 2026-10-31, Asia/Shanghai (UTC+08:00); environment/preparation timestamp observed at 01:57:33+0800. This is preparation work, not a candidate trial.
+- **Objective:** Execute the user's explicit environment recheck and advance independent evaluation preparation while P1-09 understanding remains pending.
+- **Initial evidence:** Read AGENTS, STATUS, ENVIRONMENT, PLAN, Phase 01, decisions, protocol/tasks/results, benchmark/run rules and prior log. Inspected cwd and repository `.git`, benchmark and run directories. Found no existing seed package, local preparation directory, freeze manifest or candidate results. Attempted Git root/status/tracked-file checks before editing; system launchers and direct Git access failed, including approved outside-sandbox retries. This limitation is retained rather than claiming a clean or fully reviewed Git state. Existing files/history were not reset, staged or committed.
+- **Environment checks executed:** Identified Darwin/macOS arm64 and current disk capacity. Memory/core queries denied. Python/Git launchers reported developer-tools failure; direct known Python paths and Git system config remained permission-blocked after retries. Docker absent from PATH/common checked locations; engine and Compose not verifiable. PostgreSQL binary reports 16.14; default readiness returns no response, exit 2. An auxiliary Perl check failed on sandbox-denied runtime-library loading. No scans of unrelated projects/personal directories or environment dumps. See [ENVIRONMENT](ENVIRONMENT.md) for observations, distinctions and manual recovery.
+- **Changes:** Added public B1 statistics seed/CSV fixtures/example, B2 neutral wiring/trusted identity dependency/synthetic request and B3 intentionally flawed claim/SQL fixture/hooks. Extracted unchanged per-task contracts/prompts from TASKS. Added a fresh-copy tool that requires a future frozen manifest and refuses existing destinations. Private B2/B3 reference drafts and B1/B2/B3 fixed-check drafts are outside candidate trees under `.local/ai-eval-preparation/`, covered by the existing ignore rule; actual tracked membership could not be verified. Added [preparation inventory](../benchmarks/PREPARATION.md), updated current-status descriptions and recorded the user's narrow preparation authorization in Phase 01. Registered A as user-reported GPT-6.1 Sol / Medium, without claiming the current session's model; B awaits the user's list.
+- **Static checks executed / passed:** Shell inventory confirms three public contracts, private references, no candidate directory and no freeze manifest. Checked that private reference SQL remedies do not occur in public seeds, relevant ignore patterns exist, P1-09 understanding remains unchecked, and draft/candidate labels remain explicit. Whitespace scan passed. These are bounded content/layout checks, not syntax/import, database, runtime-isolation or correctness validation.
+- **Not run / Blocked:** Python syntax/import tests, project venv/dependency installation and compatibility resolution, B1 reference/container/permissions/resource probes, B2 reference and concurrent submission checks, B3 negative-control race and corrected-reference/error/drain checks. No accessible interpreter or Docker runtime was established; no PostgreSQL test instance was started. B2 injected database-error coverage and full equal-weight assertion mapping still need completion. No benchmark freeze, hashes presented as frozen, candidate model/API call, sub-agent, scores, costs or comparison. No formal API/Worker/Service, cloud resources, system installation, sudo, global configuration, commit or push.
+- **Stop point:** Preparation remains Static-only and incomplete; environment issues are not candidate failures. Restore session tool access, verify Git tracking/ignore behavior, then execute and repair reference acceptance with first-failure evidence, complete missing gates and freeze only after success. Confirm candidate configurations and actual tool/database isolation before comparison. P1-09 learner responses and understanding acceptance remain pending; no pass was assigned.
+
 ## DL-20261102-001
 
 - **Time:** 2026-11-02T09:12:31+0800, Asia/Shanghai; timestamp sampled during diagnostic-script validation.
@@ -1183,3 +1214,100 @@ Append actual work using `DL-YYYYMMDD-NNN`, real timestamps with UTC offset, and
   No runtime suite was repeated for these changes.
 - P1-09 remains USER_PENDING. The M4 provider and budget decision remains
   open. The checkpoint is a proposal and the Git index is unchanged.
+
+## DL-20261222-001
+
+Phase 0 local handoff and workflow audit, 2026-12-22 (Asia/Shanghai).
+
+- The earlier checkpoint proposal was subsequently realized in local HEAD `5086bc9`. At entry, main was one commit ahead of the locally cached `origin/main` at `ea31e17`, with one worktree, no staged paths, 11 modified documents and 21 untracked benchmark files. No live upstream query or synchronization. Reviewed tracked paths and ignore behavior. Raw runs and local configurations remain excluded.
+- Three native read-only agents independently reviewed architecture, test evidence and process. The lead inspected the code, scripts, historical failures and results, reviewed findings, and made the integration decision. [ADR-016](DECISIONS.md#adr-016) records the workflow change. [STATUS](STATUS.md) separates the accepted baseline, open risks, proposed work and archived chronology. Updated the README, PLAN references, collaboration rules and [environment record](ENVIRONMENT.md).
+- Executed `.local/api-venv/bin/python -B -m unittest discover -s tests -p 'test_*.py'` in the prepared workspace (68 passed) and `node --test web/tests/session.test.js` (7 passed). In a temporary `git archive HEAD` export with empty `.local/` and the same interpreter, 1 of 68 failed (exit 1 instead of 75 in the output-permission case). Both publication fault tests passed on missing input before the intended faults. In a separate export adding only synthetic `benchmarks/seeds/B1/fixtures/valid.csv`, 68 passed and both injected errors appeared. See `runs/phase0-20261221T182147Z/` for comparison records and first failure. No change to tracked tests or fixtures.
+- Static-only evidence audit executed via `.local/api-venv/bin/python -B scripts/audit_m3s_evidence.py`, exit 0, 13 archived records in `runs/m3s-evidence-audit-20261221T182116-f9853058/audit.json`. Independently matched the [original freeze](M3S_EXIT_REVIEW.md#formal-engineering-signoff--2026-12-08) and all 47 production, 84 verification and 196 evidence files. The 131 source and verification files also matched HEAD. All 68 indexed run directories existed. Inspected M1–M3 results, restart and intentional UNKNOWN cases, the initial DuplicateTable failure and repaired Demo, and recounted the three mixed HTTP samples against [load evidence](M3S_LOAD_ACCEPTANCE.md). The static script alone does not prove run completeness.
+- No product runtime rerun, production changes, test changes, model comparison, Git write, release or infrastructure work. The user confirmation boundary remains in [STATUS](STATUS.md).
+- Document verification covered local links and heading targets in the seven edited files, diff whitespace and the pre-edit file inventory. A local patch against the entry worktree is retained under `.local/phase0-20261222/` for selective review and reversal.
+
+## DL-20261223-001
+
+Local reliability and reproducible delivery, 2026-12-23 (Asia/Shanghai).
+The user confirmed the local batch and [lead workflow](../AGENTS.md).
+Three native agents split verifier repairs, lifecycle implementation and
+independent fault testing. The lead integrated the [local entry](../scripts/local_delivery.sh),
+reviewed the changes, ran the isolated checks and cross-checked raw evidence.
+[Coverage and limits](M3S_TEST_MATRIX.md#post-signoff-local-regression)
+describe the behavior. No schema change, new platform target or broader
+restart authority was introduced.
+
+- **Executed.** Exported the working contents of 218 tracked paths plus 11
+  explicitly identified product/test inputs. Each copy started without Git
+  metadata, benchmark drafts, historical runs or private credentials. The
+  ignored workspace `.local/delivery-20261223/` retains `source.json` and
+  `final-source.json`, install logs and separate `src/runs/` and `final/runs/`
+  trees. These are candidate snapshots, not commits. See [environment](ENVIRONMENT.md#local-delivery--2026-12-23)
+  for the initial network block, recovery and cache limits.
+- **First pass.** The initial export passed 86 Python and 7 Node tests. Demo
+  `041335-c7922dcc`, lifecycle `041409-32c5b6ee`, permissions `041720-a45cde44`
+  and queue `041808-dc236615` passed their then-current checks. Independent
+  review found assumed empty-state metadata, a default-zero permission check,
+  excess inventory output and cleanup that could run after failed preflight.
+  These runs do not establish those corrected assertions. The second export
+  includes direct DB/inventory checks, owner and exit checks, scoped network
+  logs and cleanup fallbacks. Historical failures remain intact.
+- **Fast checks.** The second clean install, pip check, 89 Python tests and
+  7 Node tests passed. The isolated P1-06 host-only run
+  `local-20261223T042121-eecfb1ff` exercised 10 inputs and 16 commands.
+  The separate P1-07 Docker protocol was not rerun. All shell syntax checks
+  passed. Seventeen optimized wrapper invocations refused execution.
+- **Executed static-only audit.** `runs/m3s-evidence-audit-20261222T201953-009ec31d/audit.json`
+  verified the 13 frozen historical results. Exit 1 and `NOT_APPLICABLE` were
+  expected because the reviewed sources have changed. No historical result
+  certifies this new batch.
+
+Final export integration evidence lives under
+`.local/delivery-20261223/final/runs/researchdock-api-20261223T<suffix>/results.json`.
+The entries are separate executions with overlapping setup and assertions.
+
+| Entry | Suffix | Reviewed result |
+| --- | --- | --- |
+| Demo | `041950-ce3f6bc5` | 8/8. Three empty tables, no initial owned workload, no preassigned lease, five browser assertions, no page errors, four matching downloads, STOP pending held capacity and returned 503, final ledger zero. |
+| Mixed | `042018-fd184515` | 9/9. One fixed round, 107 distinct matching traces, 100 HTTP 200 and 7 expected 503. Two Jobs, four artifacts, peak 2 CPU / 512 MiB, final zero. The sentinel survived the workload and was removed by ID. |
+| Update | `042054-10046a64` | 9/9. The old container and network were absent, release preceded the new reservation, and a normal STOP freed v2. |
+| Service permissions | `042114-ca71ce24` | 11/11. Verified 35 denied writes against unchanged before/after state. Zero held runtimes in a direct pre-cleanup count. No standalone Job matrix rerun. |
+| Queue | `042209-567cb965` | 6/6. Waiting Job took precedence. STOP and DELETE succeeded before a Service claim. |
+| Lifecycle | `042215-cee5b7bd` | 11/11. A live-lease 18.8304 s observation gap gave 503, then 503 and 200 on fresh samples. Explicit post-expiry adoption preserved the original container. Successful restarts rotated v2/v1, preserved v2/v1, then rotated v1/v2. The next rollback served v2. Failed operation history remained. STOP timed out before removal. The explicit retry held capacity through deferred proof, then exit 166, drain 168 and release 169 occurred in order. |
+| Service | `042522-566c4730` | 14/14. Covered concurrent operations, stale reports, durable STOP/DELETE, Engine uncertainty, late health, an unrelated surviving Job and observer loss. Exactly one intentional UNKNOWN reservation remained in the stopped test DB. Fixture teardown granted no reconciliation. |
+
+The lead checked all seven final result files, source manifests, command outputs,
+process exit records, scoped database stops, artifact hashes and reservations.
+The browser STOP screenshot showed desired STOPPED, observed RUNNING, retained
+capacity and 503. The local receipt is `.local/delivery-20261223/verified-results.json`.
+A final name-filtered Docker check reported 106 exited database matches and
+no running matches. No historical resources were removed. The proof-loss
+case defers the first delivery after removal. It does not simulate every network
+or crash window. The earlier intermittent incidents remain unexplained.
+
+The local Git inventory in `.local/delivery-20261223/git-review.json` separates
+40 product and verification paths, 18 documentation paths including earlier edits,
+and 21 existing untracked benchmark drafts. The previous local checkpoint
+`5086bc9` remains ahead of cached `origin/main` by one commit. A whitespace
+check of that commit alone flagged a trailing blank line in `api/retry.py`.
+The current unstaged diff passed its whitespace check. No staging, commit, push,
+live upstream query, public release, hosted CI or cloud action took place.
+
+## DL-20261223-002
+
+The user authorized the reviewed publication sequence, local follow-up and M4
+assessment. GitHub reported public main at `ea31e17`. The lead and independent
+reviewers checked the unpublished `5086bc9` history, tracked and untracked
+paths, identity metadata, ignore rules, candidate links and seven integration
+receipts. All 40 product and verification changes matched the final local
+export. Eight Markdown files had changed before publication review. The
+earlier fast suite is recorded above. No new runtime execution is inferred.
+
+The publication scope includes the 59 reviewed changes plus two historical
+documents whose raw-result links now identify the local run and evidence
+policy. The preparation inventory describes local drafts only. Exclude the
+20 seed and tool files, raw results, private inputs and delivery archives.
+Preserve the existing EOF blank line in `api/retry.py` as recorded in the
+original checkpoint. Follow up on proof verification outages during healthy
+lease renewal and name-based container starts and test signals. This entry
+records preparation and does not certify a push, release or deployment.

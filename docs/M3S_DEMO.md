@@ -1,13 +1,11 @@
 # M3S local core demonstration
 
-Status: **core reproduction ACCEPTED within the documented scope**. Whole M3S stays IN_PROGRESS. [Stage matrix](M3S_TEST_MATRIX.md) must be
-accepted before running the formal demo. [Operator runbook](M3S_RUNBOOK.md).
-
-From the repository root, with the preinstalled local prerequisites in the
-runbook:
+Follow the [operator runbook](M3S_RUNBOOK.md#reproduce-safely-from-a-clean-isolated-starting-point)
+for setup. The [formal milestone decision](M3S_EXIT_REVIEW.md#formal-engineering-signoff--2026-12-08)
+and the [current local checks](STATUS.md) have separate evidence.
 
 ```sh
-.local/api-venv/bin/python scripts/demo_m3s.py
+sh scripts/local_delivery.sh demo
 ```
 
 Optional visible isolated Chrome: `UI_HEADED=1 .local/api-venv/bin/python scripts/demo_m3s.py`.
@@ -20,7 +18,8 @@ that presentation target.
 
 Core walkthrough and expected evidence:
 
-1. Fresh PostgreSQL/API/agent configuration and built Vue at a loopback origin.
+1. Check the empty Service, Job and runtime tables and scoped container inventory.
+   Start a fresh agent with normal inventory and sync. Serve Vue on loopback.
    Chrome signs in with synthetic A and deploys fixed v1 through the Service page.
    Explain desired version versus observed version, health and DEPLOY result.
 2. Page polling reaches DEPLOY SUCCEEDED and health HEALTHY. Page owner HTTP
@@ -66,7 +65,7 @@ commands, exits, run IDs, source hashes and scope.
 
 ## Actual reproduction — 2026-12-04
 
-Exact core command above completed8/8,exit0 in
+The original direct entry `.local/api-venv/bin/python scripts/demo_m3s.py` passed 8/8 with exit 0 in
 `runs/researchdock-api-20261204T003130-60f32d46`,real Chrome5 assertions/5 PNGs.
 [Independent scoped review](M3S_DEMO_STAGE_TESTER.md) records the actual division:
 root tool transport launched the process; `/root/matrix_stage_tester` independently

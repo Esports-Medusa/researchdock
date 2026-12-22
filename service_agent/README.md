@@ -9,21 +9,22 @@ PostgreSQL/API own intent,operations and reservations.
 
 ## Reproduce the isolated vertical acceptance
 
-From the repository root,with the existing project Python environment,Docker
-Desktop desktop-linux and retained accepted local images:
+Follow the [local runbook](../docs/M3S_RUNBOOK.md#reproduce-safely-from-a-clean-isolated-starting-point)
+to prepare Python and Docker Desktop on ARM64. Run both checks from the root.
 
 ```sh
-sh scripts/verify_service.sh
+sh scripts/local_delivery.sh service
+sh scripts/local_delivery.sh queue
 ```
 
-The entry runs the14-gate lifecycle matrix and6-gate queued-Job/never-claimed
-cleanup supplement sequentially,each with a fresh database/private configuration.
-It builds the fixed
-HTTP v1 image from an inspected accepted cached Python-containing image,starts
-real API/agent/containers,executes API/HTTP/fault cases,and stops only its owned
-processes/containers. It retains database volumes,configs,first failures and
-sanitized runs. It does not reuse old UI databases,prune caches or pull another
-base dependency by default. Image/source/command identities are in results.json.
+The original `sh scripts/verify_service.sh` groups the same two entries.
+Each uses a fresh database and private configuration. The verifier resolves
+registered base digests and builds the approved workloads from local sources.
+Preserve diagnostic resources and first failures. No earlier run directory
+is required. Use `sh scripts/local_delivery.sh demo` for normal unseeded
+agent startup and `sh scripts/local_delivery.sh lifecycle` for timed faults.
+For a known observer loss, read the [startup diagnostics and cleanup limits](../api/SERVICES.md#local-lifecycle-guards-after-m3s)
+before starting a replacement.
 
 Generated configs are ignored/private under .local/api-dev/<run-id>. The agent
 entrypoint used by the verifier is:

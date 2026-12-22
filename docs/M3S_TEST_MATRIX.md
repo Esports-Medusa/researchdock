@@ -1,7 +1,11 @@
 # M3S stage test matrix
 
-Status: engineering coverage and independent matrix review ACCEPTED. M3S remains
-IN_PROGRESS. Scope authority: [PLAN milestones](PLAN.md#milestones-and-dependencies),
+The original matrix below describes the December 4 snapshot. See the
+[December 8 decision](M3S_EXIT_REVIEW.md#formal-engineering-signoff--2026-12-08)
+and [subsequent targeted checks](#post-signoff-local-regression). The terms
+“current” and “this turn” in the original matrix refer to its execution date.
+
+Scope authority follows [PLAN milestones](PLAN.md#milestones-and-dependencies),
 [Phase03S required scope](phases/PHASE_03S.md#required-scope-and-order),
 [exit review](M3S_EXIT_REVIEW.md), [Service contract](../api/SERVICES.md),
 [ADR-007/014/015](DECISIONS.md#adr-014). This is an evidence index, not a new
@@ -227,3 +231,35 @@ removed. S18/X is retained only for late terminal-failure immutability,
 with F as the primary previous-null refusal evidence. S28/C and S28/Q
 are limited to shared-capacity and queue assertions. No scenario was
 added to an archived run.
+
+## Post-signoff local regression
+
+The [December 23 batch](DEVELOPMENT_LOG.md#dl-20261223-001) uses separate
+evidence for changed behavior. These checks overlap the original rows and add
+no new milestone score. The [operator runbook](M3S_RUNBOOK.md) lists commands.
+
+| Question | Check and decisive evidence |
+| --- | --- |
+| Could a missing input masquerade as a publication failure? | `quick` requires valid output first, verifies the injected call and diagnostic, and rejects absent fixtures. |
+| Can an ordinary credential also claim work? | [Startup test](../tests/test_lifecycle_guards.py) creates the application with an overlapping token and requires rejection, then checks a disjoint configuration. Service `permissions` checks denied writes against before/after DB state and counts held runtimes before teardown. |
+| Can a recovered observer immediately serve? | `lifecycle` compares database receipt times within a live lease, then checks stale, first and second fresh HTTP outcomes. Early startup and unreachable control are separate cases. Only a new inventory after natural expiry can adopt the pinned original v1. |
+| Which revision is eligible after a failed switch? | `update` requires old absence before admission. `lifecycle` checks failed UPDATE and ROLLBACK, STOP/START, same-revision START, preserved failure history and a subsequent rollback. Compare actual revision, image and configuration. |
+| Can a delayed cleanup release capacity twice? | `lifecycle` waits out STOP before command intent. It then defers the next explicit STOP's first proof delivery after removal. Inspect held state, exit, drain and the single release. Transport exceptions at individual report steps are unit simulations. |
+| Does the demonstration need a prepared database or a seeded lease? | `demo` checks initial tables and scoped inventory, launches a fresh agent, uses the real Service page, matches four owner downloads and checks the final ledger. `queue` exercises never-claimed cleanup. `mixed` matches each sample to a distinct HTTP trace. |
+
+The inherited `permission_matrix_status` field describes the older standalone
+M3 Job matrix. Its default `INCOMPLETE` in Service records grants no Job
+permission coverage. For the Service matrix inspect `kind`, `checks`,
+`permission_proofs`, `service_http` and `permission_pre_cleanup_held`.
+
+### Study exercise
+
+Run `sh scripts/local_delivery.sh lifecycle` and compare `update_points` with
+`cleanup_events`. Explain why a live lease can coexist with a closed route,
+why an image that just failed can later become stable after an explicit restart,
+and why an absent container alone cannot free a database reservation.
+Trace [health and promotion](../api/service_state.py), [transactional checks](../api/services.py)
+and [agent proof delivery](../service_agent/main.py). A durable outbox could
+survive an agent crash but would require persistent authority checks and
+recovery semantics beyond this batch. The current buffer deliberately limits
+redelivery to a live process and unchanged authority.

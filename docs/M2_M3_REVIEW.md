@@ -7,7 +7,7 @@ during review. This was not a main-agent role switch or a HEAD-only review.
 
 ## Baseline and evidence
 
-All 37 source entries in [the cancellation results](../runs/researchdock-api-20261110T211250-77591f7d/results.json)
+All 37 source entries in the cancellation results (local run `researchdock-api-20261110T211250-77591f7d`, [evidence policy](../runs/README.md))
 matched at review start. The SHA-256 of `jq -S '.source_sha256'` output was
 `0e2c2f84d7c861469360e81b6b62500c68482fe1f56ede1a89d74ab71e81a95f`.
 All 108 referenced command output files exist. Eleven gates passed in user

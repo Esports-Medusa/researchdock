@@ -27,6 +27,37 @@ Physical memory; CPU core count; VM support and configured capacity; Linux execu
 
 The macOS host does not satisfy the future Linux-node deployment acceptance by itself. Confirm dependency and image versions at implementation time; observed Python availability is not a pinned supported runtime. Recheck mutable capacity and versions when work begins.
 
+## Recheck — 2026-10-31T01:57:33+0800
+
+Executed from the same repository. Historical observations above are retained; this session has a different effective access result. Neither an approved retry nor a prior successful check proves present executable access.
+
+| Check | Actual observation | Classification |
+| --- | --- | --- |
+| `uname -srm`; `sw_vers` | Darwin 25.5.0 arm64; macOS 26.5.2 build 25F84 | Executed / passed identification |
+| `sysctl -n hw.memsize`; `sysctl -n hw.ncpu` | Operation not permitted, including outside-sandbox retry | Executed / permission blocked; RAM/core count Unknown |
+| `df -h .` | 460 GiB volume; available 257–258 GiB across samples | Executed / point-in-time capacity |
+| `type -a python3 git docker` | Python/Git resolve to system launchers; Docker not found | Executed / PATH check; no full PATH values recorded |
+| `python3 --version`; `git --version` | Developer-tool launcher reports tools unavailable; same after retry | Executed / launch failure, not proof of uninstallation |
+| Direct developer-tools Git/Python | Git cannot read its system gitconfig (permission denied); Python execution denied | Executed / permission blocked, including approved retry |
+| Common Homebrew Python 3.13/3.14 executables | Operation not permitted, including approved retry | Executed / permission blocked, versions Unverified |
+| Common Docker locations | Docker Desktop and OrbStack application paths absent; Docker executables absent from usual Homebrew/local/application bin paths | Executed / absent at checked locations; not a whole-machine installation inventory |
+| `docker --version`; `docker compose version`; `docker info --format '{{.ServerVersion}}'` | Cannot invoke Docker; shell reports operation not permitted (127) | Executed / CLI unavailable; Compose and daemon status Unknown, not classified as installed-but-stopped |
+| PostgreSQL direct `postgres --version` | PostgreSQL 16.14 (Postgres.app) | Executed / binary available, Python driver compatibility Unverified |
+| Direct `pg_isready` using defaults | No response; exit 2 | Executed / default endpoint unavailable; not proof that no server runs elsewhere |
+| `git rev-parse --show-toplevel`, `git status --short`, `git ls-files` | Blocked by launcher/system gitconfig access | Attempted / Blocked; root `.git` directory observed, tracked membership and current diff not verified |
+| Minimal temporary container | No usable CLI/engine established | Not run / Blocked; no image pulled, container created or resource cleaned |
+| Project venv/dependencies/reference checks | No accessible Python established | Not run / Blocked; no system Python changes |
+
+Checks were limited to PATH resolution and common system/Homebrew/application locations, with no personal-directory scan. No installation, sudo, global configuration change, cloud action or existing resource cleanup occurred. An auxiliary Perl probe also failed because its runtime library was sandbox-blocked; it was not used as a workaround. No actual runtime freeze, model score or B3 race reproduction is claimed.
+
+### Minimal manual recovery
+
+1. In a normal local Terminal, run `git --version` and `python3 --version`. If they work, restore this agent session's access/reopen it; do not reinstall working tools. Only if Terminal also reports missing Apple tools, run `xcode-select --install` interactively. If Python remains unavailable, install an Apple-silicon-compatible Python from python.org. No command here was executed as an installation.
+2. If Docker is already installed in another location, launch it and make its CLI available to the session. Otherwise install Docker Desktop **for Apple silicon** from the official Docker Desktop Mac installer and launch it. Verify `docker version`, `docker info` and `docker compose version`; then perform the minimal temporary-container check and record actual image/tag/digest/command/exit code. No image version is claimed tested yet.
+3. Optional capacity confirmation: inspect memory in About This Mac or run `sysctl -n hw.memsize` in Terminal. Disk is sufficient for small drafts at inspection, but VM memory feasibility is still Unknown.
+
+After access recovery, recheck Git status/tracked files/ignore behavior before promoting any artifacts; create only the project-local venv and isolated benchmark database. PostgreSQL can use the already observed binary or the authorized container engine later; no system PostgreSQL installation is currently needed.
+
 ## Recheck — 2026-11-02T09:12:31+0800
 
 | Command/check | Current output or result | Exit code / classification |
@@ -344,3 +375,33 @@ Default existing verifier pull behavior stays unchanged. Actual database digest/
 architecture/server version are still checked, and original resources retained.
 See UI acceptance for first failure, final execution and bounded statements; this
 is not an availability claim for other sessions or production identity/deployment.
+
+## Phase 0 local recheck — 2026-12-22
+
+Observed on Darwin arm64 in the project workspace. Earlier launcher failures describe earlier sessions.
+
+- Executed version checks for Git 2.50.1, host Python 3.14.7, project Python 3.13.12, Node 26.7.0, npm 11.19.0 and psql 16.14. Project pip check passed with caching disabled by the environment. Installed metadata showed FastAPI 0.162.0, Pydantic 2.14.3, psycopg 3.3.8, Uvicorn 0.54.0, Vue 3.5.46, Vite 8.4.0 and Playwright 1.65.1. API requirements are ranges. The web lockfile is tracked.
+- Docker CLI 29.9.2 and Compose v5.6.1 responded. The sandbox denied socket access. An approved read-only server version query returned 29.9.2. A name-filtered container state count for `researchdock-api-` returned 95 exited entries and no running matches. This is a naming observation only. It grants no permission for cleanup.
+- The historical mixed demo recorded PostgreSQL 16.16 inside Docker. The host client version does not establish server health. No database connections, container changes, image checks, browser launch, build, dependency installation or end-to-end runtime checks were performed in this recheck. See [verification results](DEVELOPMENT_LOG.md#dl-20261222-001).
+
+## Local delivery — 2026-12-23
+
+Two new ARM64 source exports used separate project environments. The first
+package install failed at network access inside the sandbox. The authorized
+retry and a second clean install completed. No host package, Docker setting or
+global configuration was changed. See the [runbook](M3S_RUNBOOK.md#reproduce-safely-from-a-clean-isolated-starting-point)
+for setup and the [batch record](DEVELOPMENT_LOG.md#dl-20261223-001) for verification.
+
+- Python 3.13.15 in the fresh venv. [Local constraints](../api/local-constraints.txt)
+  came from the prepared 3.13.12 environment. Both fresh installs passed pip
+  dependency checks. These pins describe a tested resolution without package
+  hashes or a cross-platform guarantee.
+- Node 26.7.0 and npm 11.19.0. The reviewed web lockfile installed 37 packages
+  in each fresh directory. The final demo used installed Chrome 159.0.8154.113
+  in a headless isolated profile.
+- Docker Desktop context `desktop-linux` reported Engine 29.9.2, 10 CPUs and
+  8,319,504,384 bytes. PostgreSQL reported 16.16 in the final demo. Both registered
+  linux/arm64 base digests were already available. Workloads were built locally.
+  Mock checks cover missing images, unexpected platforms and Engine errors.
+  No empty-registry-cache download, unprepared machine, other architecture,
+  hosted CI runner or cloud environment was tested.

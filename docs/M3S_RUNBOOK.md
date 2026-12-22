@@ -1,37 +1,68 @@
 # M3S local operator runbook
 
-Status: core automated reproduction accepted; manual follow-up commands are
-code/CLI/config-path checked,not fully replayed. Authority:
-[Service contract](../api/SERVICES.md), [stage matrix](M3S_TEST_MATRIX.md),
-[core demo](M3S_DEMO.md). Local ARM64 Docker Desktop only; one example project,
-fixed v1/v2 templates, one held Service, node workload budget2CPU/1024MiB.
-No general recovery, cloud, replica manager or public gateway is supported.
+Use the [Service contract](../api/SERVICES.md), [stage matrix](M3S_TEST_MATRIX.md)
+and [core demo](M3S_DEMO.md) together. The supported setup uses one example
+project, fixed v1/v2 templates, one held Service and a 2 CPU / 1024 MiB
+workload budget. See [current status](STATUS.md) for acceptance boundaries.
 
 ## Reproduce safely from a clean isolated starting point
 
-Prerequisites: existing `.local/api-venv` Python environment with the versions in
-[ENVIRONMENT](ENVIRONMENT.md), Docker desktop-linux engine and cached accepted
-statistics/PostgreSQL/Python images; Node>=22.12.0, installed web dependencies
-and Google Chrome. The harness uses retained accepted baseline records to select
-immutable cached images. It is not a clean-machine installer; preserve historical
-runs used by `ServiceRun.postgres` and `PermissionsRun.image`. Do not delete them.
-[Worker setup](../worker/README.md) and [UI installation](../web/README.md)
-own dependency bootstrap. No dependency installation is performed by the demo.
-
-Read-only preflight, repository root:
+Start from a new working directory containing the reviewed source and the
+[statistics inputs](../tests/fixtures/statistics/). A Git checkout is optional.
+No previous run, private config, benchmark seed or prebuilt workload is needed.
+Run commands from that directory. Use a trusted ARM64 Mac, Python 3.13
+(`python3.13`), Node >=22.12.0 and npm. Keep Python assertions enabled.
+Integrated checks need permission to use the local `desktop-linux` Unix socket,
+loopback ports, mounts and free Docker subnets. The demo needs installed Google
+Chrome. Allow room for the database, Engine, build cache and retained evidence
+in addition to the workload budget. Run one integration at a time.
 
 ```sh
+sh scripts/local_delivery.sh setup
+sh scripts/local_delivery.sh quick
 docker --context desktop-linux info --format '{{.NCPU}} {{.MemTotal}} {{.ServerVersion}}'
-.local/api-venv/bin/python -m pip check
-npm --prefix web ls --depth=0
+sh scripts/local_delivery.sh demo
 ```
 
-Then run `.local/api-venv/bin/python scripts/demo_m3s.py`. This creates a fresh
-synthetic DB, roles and distinct private user/agent/Worker/read-only credentials,
-builds the UI, runs real Chrome and tears down its own resources. A printed
-`runs/<run-id>/results.json` is the evidence locator. Failed prerequisites keep
-subsequent checks NOT_RUN. Preserve first failure logs; do not overwrite a run.
-Docker socket denial is an environment blocker, separate from an API failure.
+Setup installs [constrained Python packages](../api/local-constraints.txt)
+in `.local/api-venv` and runs `npm ci` from the web lockfile if dependencies
+are absent. It validates existing environments without deleting them. Use a
+fresh directory to test a clean install. Package download may require network
+access. Quick runs dependency checks and the Python and Node suites.
+
+The [image resolver](../scripts/local_images.py) inspects the registered
+PostgreSQL and [Python](../scripts/verify_worker.py) digests for linux/arm64.
+Only a cache miss permits pulling that digest. A mismatched identity, unavailable
+Engine or unexpected platform stops the check. Each run uses a unique local
+base tag and builds the statistics and required HTTP images from source with
+build networking disabled. Inspect `base_images` and workload IDs in the result.
+A cached build can reuse layers. See [observed setup](ENVIRONMENT.md#local-delivery--2026-12-23).
+
+Each integration starts fresh PostgreSQL, applies migrations and grants scoped
+roles, generates private synthetic credentials and starts the API on loopback.
+The demo launches the agent without preassigned work and uses a fresh Chrome
+profile. Fault checks may deliberately preassign a real API lease to synchronize
+probes. The following commands are separate checks for a compatible local runner.
+
+| Argument to `sh scripts/local_delivery.sh` | Scope |
+| --- | --- |
+| `demo` | Vue build, real Chrome Service actions, Job API fixtures, Worker, four downloads and teardown |
+| `lifecycle` | Stale probes, startup inventory, failed switches, explicit restart, cleanup deadline and deferred proof |
+| `permissions` | Service identity matrix and direct pre-teardown reservation count |
+| `queue` | Job precedence and STOP/DELETE before a Service claim |
+| `update` | Healthy stop-first update, exact absence, readmission and fresh probes |
+| `mixed` | One fixed mixed workload round with HTTP traces and a separate sentinel |
+| `service` | Service lifecycle, ownership, command fencing, faults and intentional observer-loss quarantine |
+
+Every invocation exits nonzero on failure and prints a result location for
+integrations that started. Inspect `runs/<run-id>/results.json` and the first
+failed gate. Preserve the first failure. Classify socket or package access
+separately from application failures. Keep `.local/api-dev/<run-id>/` private.
+Each integration retains its stopped database container, volume, network,
+local image tags, artifacts and diagnostics for review. A retained database
+can include an intentionally quarantined reservation even after fixture teardown.
+Never publish these directories or apply global pruning. The older standalone
+Job scripts may still rely on historical evidence. Preserve those records.
 
 ## Manual follow-up on a retained synthetic demo environment
 
@@ -109,6 +140,18 @@ FIFO/user_limit1 still apply. STOP/DELETE bypass new-capacity waiting to clean u
   cannot promise cleanup while execution is uncertain. Existing Job manual
   reconciliation is separate and grants no generic Service repair privilege.
 
+- After a gap longer than 15 seconds, wait for two new consecutive successes
+  even if the original lease is live. A successful START on a different revision
+  moves the former stable revision into the rollback slot. A same-revision START
+  preserves that slot.
+- On `inventory_error`, check control access. On `inventory_no_expired_candidates`
+  after a known observer loss, verify natural expiry and explicitly restart for
+  another inventory. An early process does not poll for adoption.
+- On `cleanup_report_deferred`, inspect the operation, runtime and lease. A live
+  agent can resend pending proof for the same authority without another removal.
+  Loss of the process or authority cannot justify releasing capacity. Never
+  treat a missing resource or an expired operation as proof of cleanup.
+
 ## Cleanup
 
 Prefer owner STOP/DELETE and wait for confirmed proof; the core harness also
@@ -121,8 +164,7 @@ Do not edit DB state, delete reservations, force-terminalize UNKNOWN work,
 prune Docker globally, delete historical evidence or touch unrelated workloads.
 If proof cannot be established, retain UNKNOWN/capacity and record the blocker.
 
-P1-09 remains USER_PENDING. Demo/matrix delivery does not close whole M3S;
-overall exit review and external/user review remain separate.
+See [formal engineering signoff](M3S_EXIT_REVIEW.md#formal-engineering-signoff--2026-12-08) and [learning status](STATUS.md).
 
 ## Verification scope — 2026-12-04
 

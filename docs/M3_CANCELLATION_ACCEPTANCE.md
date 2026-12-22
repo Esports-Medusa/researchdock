@@ -1,7 +1,7 @@
 # Local cancellation evidence — 2026-11-11 review
 
 Execution source: user local Terminal, `sh scripts/verify_cancel.sh`.
-[Original results](../runs/researchdock-api-20261110T211250-77591f7d/results.json)
+Original results (local run `researchdock-api-20261110T211250-77591f7d`, [evidence policy](../runs/README.md))
 record eleven PASSED gates, 54 commands with exit 0, no source drift, and four
 independent Worker processes exiting 0. All 37 recorded source SHA-256 values
 matched current files before independent review. This source map is the review
