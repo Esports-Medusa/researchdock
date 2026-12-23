@@ -290,6 +290,12 @@ def install(app, user_principal):
             if not snapshot(conn,s)['serving']['enabled'] or s['generation']!=a['generation']:error(503,'SERVICE_NOT_READY')
         return payload
 
+    def quarantine_cleanup(conn, s, actor, r, op):
+        # Both callers hold the node and Service locks and require a RUNNING operation.
+        conn.execute("UPDATE researchdock.service_operations SET state='UNKNOWN', "
+                     "reason='OBSERVATION_UNAVAILABLE' WHERE id=%s", (op['id'],))
+        event(conn, s, actor, 'CLEANUP_DEADLINE_EXPIRED', dict(state='UNKNOWN'), r)
+
     @app.post('/service-control/sync')
     def sync(body:dict,actor=Depends(agent_principal)):
         if set(body)!={'leases'} or not isinstance(body['leases'],list) or len(body['leases'])>8:error(422,'INVALID_AGENT_REQUEST')
@@ -307,6 +313,16 @@ def install(app, user_principal):
                         continue
                     conn.execute("UPDATE researchdock.service_runtimes SET lease_until=clock_timestamp()+interval '30 seconds' WHERE id=%s RETURNING lease_until",(r['id'],))
                     r['lease_until']=clock(conn)+timedelta(seconds=30)
+                    # A live agent can renew while the API cannot verify post-exit absence.
+                    # Expire that proof window even if every report fails before the write fence.
+                    if (op['state'] == 'RUNNING' and now >= op['deadline']
+                            and (op['kind'] in ('STOP', 'DELETE') or op['phase'] == 'CLEANING_OLD')
+                            and conn.execute(
+                                "SELECT 1 FROM researchdock.service_events WHERE runtime_id=%s "
+                                "AND operation_id=%s AND generation=%s AND event='EXIT_VERIFIED' LIMIT 1",
+                                (r['id'], op['id'], s['generation'])).fetchone()):
+                        quarantine_cleanup(conn, s, actor, r, op)
+                        op = operation_for(conn, s)
                     if op['state']=='PENDING':
                         conn.execute("UPDATE researchdock.service_operations SET state='RUNNING',claimed_at=clock_timestamp(),deadline=clock_timestamp()+interval '15 seconds' WHERE id=%s",(op['id'],));op=operation_for(conn,s);event(conn,s,actor,'CLAIMED',dict(action=op['kind']),r)
                     assignments.append(assignment(s,r,op));continue
@@ -364,7 +380,7 @@ def install(app, user_principal):
             elif kind=='cleanup':
                 proof=runtime.verify_cleanup(a,payload,rcfg)
             elif kind=='command' and payload.get('phase')=='COMPLETED' and payload.get('action')=='CREATE' and payload.get('outcome')=='OK':
-                proof=runtime.inspect(a,rcfg)
+                proof = runtime.verify_creation(a, rcfg, payload.get('container_id'))
             elif kind=='observation' and payload.get('container',{}).get('state') not in ('UNKNOWN',None):
                 proof=runtime.inspect(a,rcfg)
                 if proof['container_id']!=payload['container']['container_id'] or proof['state']!=payload['container']['state']:raise ValueError('observation identity mismatch')
@@ -382,8 +398,7 @@ def install(app, user_principal):
                         error(409,'CLEANUP_NOT_ACTIVE')
                     if now>=op['deadline'] and (kind in ('exit','cleanup') or payload.get('phase')=='INTENT'):
                         # No timely authoritative proof. Commit the quarantine even though this report is rejected.
-                        conn.execute("UPDATE researchdock.service_operations SET state='UNKNOWN',reason='OBSERVATION_UNAVAILABLE' WHERE id=%s",(op['id'],))
-                        event(conn,s,actor,'CLEANUP_DEADLINE_EXPIRED',dict(state='UNKNOWN'),r)
+                        quarantine_cleanup(conn, s, actor, r, op)
                         return JSONResponse(status_code=409,content=dict(detail=dict(
                             code='CLEANUP_DEADLINE_EXPIRED',message='cleanup deadline expired')))
                 conn.execute('UPDATE researchdock.service_runtimes SET sequence=%s WHERE id=%s',(body['sequence'],r['id']))

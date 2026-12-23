@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import ipaddress
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 from urllib.request import urlopen
@@ -105,6 +106,31 @@ def inspect(a, config):
                 exit_code=state['ExitCode'], sampled_at=now(), port=port,
                 started_at=state['StartedAt'], finished_at=state['FinishedAt'],identity=labels(a))
 
+def pinned_id(a):
+    identity = a.get('container_id')
+    if not isinstance(identity, str) or not re.fullmatch('[0-9a-f]{64}', identity):
+        raise ValueError('Missing immutable Service container ID')
+    return identity
+
+
+def verify_creation(a, config, created_id):
+    if a.get('container_id') not in (None, created_id):
+        raise ValueError('Cannot replace a pinned Service container')
+    expected = dict(a, container_id=created_id)
+    pinned_id(expected)
+    observed = inspect(expected, config)
+    if observed['state'] != 'CREATED':
+        raise ValueError('Unexpected Service creation state')
+    return observed
+
+
+def start_target(a, config, created_id):
+    identity = pinned_id(a)
+    if identity != created_id or inspect(a, config)['state'] != 'CREATED':
+        raise ValueError('Service start identity or state changed')
+    return identity
+
+
 def proxy_url(a, config):
     obs = inspect(a, config)
     if obs['state'] != 'RUNNING' or not obs['port']:
@@ -139,12 +165,13 @@ def fixture_flag(a, config, flag):
 def logs(a, config, complete=False):
     if fixture_flag(a, config, 'fail_logs'):
         raise RuntimeError('Private log capture fixture')
-    raw = command(['logs', '--tail', '200', name(a)], timeout=8)
+    raw = command(['logs', '--tail', '200', pinned_id(a)], timeout=8)
     encoded = raw.encode()[-65536:]
     return dict(text=encoded[-8192:].decode(errors='replace'), truncated=len(raw.encode()) > 8192,
                 complete=complete, captured_at=now(), error=None)
 
 def cleanup(a, config, on_exit=None):
+    pinned_id(a)
     before = inspect(a, config)
     if before['state'] == 'RUNNING':
         command(['stop', '--time', '5', before['container_id']], timeout=7)

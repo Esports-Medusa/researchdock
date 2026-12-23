@@ -127,3 +127,56 @@ class NetworkInventory(TestCase):
                 self.assertEqual(args[:3], ['network', 'inspect', '--format'])
                 self.assertIn('.Subnet', args[3])
                 self.assertNotIn('json .', args[3])
+
+
+class ContainerIdentity(TestCase):
+    def test_start_requires_created_state_and_matching_full_pin(self):
+        identity = 'a' * 64
+        with patch.object(runtime, 'inspect', return_value=dict(state='CREATED')) as inspect:
+            for pin in (None, identity[:12], 'b' * 64):
+                with self.assertRaises(ValueError):
+                    runtime.start_target(dict(container_id=pin), {}, identity)
+            inspect.assert_not_called()
+            self.assertEqual(runtime.start_target(dict(container_id=identity), {}, identity), identity)
+            inspect.return_value = dict(state='RUNNING')
+            with self.assertRaises(ValueError):
+                runtime.start_target(dict(container_id=identity), {}, identity)
+
+    def test_logs_require_a_pin_and_never_resolve_a_name(self):
+        with patch.object(runtime, 'command', return_value='ok') as command:
+            with self.assertRaises(ValueError):
+                runtime.logs({}, {})
+            command.assert_not_called()
+            runtime.logs(dict(container_id='a' * 64), {})
+            command.assert_called_once_with(['logs', '--tail', '200', 'a' * 64], timeout=8)
+
+    def test_creation_proof_pins_the_returned_id_before_inspection(self):
+        identity = 'a' * 64
+        with patch.object(runtime, 'inspect', return_value=dict(state='CREATED')) as inspect:
+            for pin in (None, identity[:12]):
+                with self.assertRaises(ValueError):
+                    runtime.verify_creation({}, {}, pin)
+            with self.assertRaises(ValueError):
+                runtime.verify_creation(dict(container_id='b' * 64), {}, identity)
+            inspect.assert_not_called()
+            runtime.verify_creation({}, {}, identity)
+            inspect.assert_called_once_with(dict(container_id=identity), {})
+
+    def test_rejected_create_cannot_start_observe_or_clean_a_replacement(self):
+        from urllib.error import HTTPError
+        assignment = dict(runtime_id='r', operation_type='DEPLOY', operation_state='RUNNING', operation_id='op', generation=1, lease_token='synthetic')
+        agent = Agent(dict(initial_assignments=[assignment]))
+        rejected = HTTPError('http://localhost', 409, 'rejected', None, None)
+        with patch.object(agent, 'report', side_effect=[None, rejected]) as report, \
+             patch.object(runtime, 'create', return_value='a' * 64) as create, \
+             patch.object(runtime, 'command') as command:
+            with self.assertRaises(HTTPError):
+                agent.cycle(assignment)
+            self.assertEqual(report.call_args.args[2]['container_id'], 'a' * 64)
+            self.assertIn('r', agent.uncertain)
+            for kind in ('DEPLOY', 'STOP'):
+                with self.assertRaisesRegex(RuntimeError, 'uncertain|Unresolved'):
+                    agent.cycle(dict(assignment, operation_type=kind, operation_id='op',
+                                     generation=1, lease_token='synthetic'))
+            create.assert_called_once()
+            command.assert_not_called()

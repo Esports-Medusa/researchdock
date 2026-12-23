@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import subprocess
 import sys
 import time
 from uuid import uuid4
@@ -82,10 +83,15 @@ class Agent:
                 ('cleanup', result),
             ])
             return result
+        completion = dict(phase='COMPLETED', action=action, outcome='OK')
+        if action == 'CREATE':
+            completion['container_id'] = result
         try:
-            self.report(a, 'command', dict(phase='COMPLETED', action=action, outcome='OK'))
+            self.report(a, 'command', completion)
         except HTTPError as error:
-            if error.code != 409: raise
+            if error.code != 409 or action == 'CREATE':
+                # A rejected CREATE cannot establish a safe target for later commands.
+                raise
             self.sync()
         return result
 
@@ -170,7 +176,16 @@ class Agent:
             self.gate(a, 'before_start'); self.sync()
             current = self.assignments.get(key)
             if not current or current['generation'] != a['generation']: return
-            self.command(a, 'START', lambda: runtime.command(['start', runtime.name(a)]))
+            if current['operation_state'] != 'RUNNING':
+                return
+            a = current
+            try:
+                target = runtime.start_target(a, self.config, cid)
+            except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired):
+                self.uncertain.add(key)
+                self.event('startup_identity_changed', runtime_id=key)
+                raise
+            self.command(a, 'START', lambda: runtime.command(['start', target]))
         count = self.probes.get(key, 0) + 1
         self.gate(a, 'before_probe_' + str(count))
         current = self.assignments.get(key)

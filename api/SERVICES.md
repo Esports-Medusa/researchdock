@@ -545,3 +545,29 @@ can mean that the prior lease is still valid or that there is nothing to adopt.
 For a known lost observer, confirm expiry before restarting the agent for a new
 inventory. `inventory_error` requires checking control access before another
 startup. Neither diagnostic authorizes an automatic takeover or relaunch.
+
+## Creation identity and cleanup proof timeout
+
+Upgrade the local API and Service agent together. For a successful CREATE,
+the agent includes the full Docker `container_id` in the command completion
+payload. The API requires an independent inspection of that exact ID in
+CREATED state with the expected labels, image and isolation settings before
+pinning it. Older agents that omit the ID cannot complete this handshake.
+A rejected or lost completion leaves the agent uncertain. If STOP overtakes
+an unconfirmed CREATE, keep the reservation until reconciliation. No
+name-based fallback or automatic replay is authorized.
+
+Before START, the agent refreshes its assignment and compares the creation
+result, database pin and live inspection. START and logs address the full
+ID. If the name has been reassigned, the agent must not start the replacement.
+A failed pre-start identity check records `startup_identity_changed` and
+keeps the runtime uncertain. A missing or changed pin cannot authorize cleanup.
+
+After EXIT_VERIFIED, successful lease renewal can coexist with rejected
+absence proofs. On the first current sync at or past the database deadline,
+a still-running STOP, DELETE or old-revision cleanup with matching exit
+evidence becomes UNKNOWN with OBSERVATION_UNAVAILABLE. The transaction emits
+one CLEANUP_DEADLINE_EXPIRED, preserves the reservation and grants no release
+right to late proofs. The separate command-intent and report fences still
+apply. This check needs a sync or applicable report. It adds no background
+timer or new authority to adopt interrupted operations.
