@@ -11,6 +11,17 @@ from verify_api import DOCKER
 
 
 class ServiceCases:
+    def signal_service(self, assignment, signal):
+        row = self.db_runtime(assignment['service_id'])
+        if not row or not row['held'] or str(row['id']) != assignment['runtime_id']:
+            raise RuntimeError('Service fixture no longer owns this runtime')
+        pinned = dict(assignment, container_id=row['container_id'])
+        identity = runtime.pinned_id(pinned)
+        if (assignment.get('container_id') not in (None, identity)
+                or runtime.inspect(pinned, self.agent_config)['state'] != 'RUNNING'):
+            raise RuntimeError('Service fixture identity or state changed')
+        self.command(DOCKER + ['kill', '--signal', signal, identity])
+
     def boot(self,sid,gate=None):
         self.stop_agent()
         values=self.api('POST','/service-control/sync',dict(leases=[]),role='agent')['assignments']
@@ -143,7 +154,7 @@ class ServiceCases:
         accepted,a,g=self.fresh('late-health','before_probe_1');sid=accepted['service_id']
         url=runtime.proxy_url(a,self.agent_config)
         self.wait(lambda:self.raw_health(url),'fixed HTTP process ready before health fault')
-        self.command(DOCKER+['kill','--signal','SIGUSR1',runtime.name(a)])
+        self.signal_service(a, 'SIGUSR1')
         def failed_health():
             try:
                 with urlopen(url+'/healthz',timeout=1):return False
@@ -153,7 +164,7 @@ class ServiceCases:
             action='health-failure fixture',root_http_ready=True,verified_health_status=503,verified_at=self.now()))
         self.save();self.release_gate(g)
         self.wait(lambda:self.api('GET',f'/services/{sid}/operations')['operations'][0]['state']=='FAILED','startup deadline failure',timeout=40)
-        self.command(DOCKER+['kill','--signal','SIGUSR2',runtime.name(a)])
+        self.signal_service(a, 'SIGUSR2')
         self.wait(lambda:self.view(sid)['health']['state']=='HEALTHY','late healthy observation')
         after=self.mark('late health cannot resurrect failed deployment',sid)
         assert after['effective_state']=='NOT_READY' and after['last_stable_revision_id'] is None
@@ -166,7 +177,7 @@ class ServiceCases:
 
     def unexpected_exit_and_sentinel(self):
         accepted,a,_=self.fresh('unexpected-exit');sid=accepted['service_id'];self.ready(sid)
-        self.command(DOCKER+['kill','--signal','SIGTERM',runtime.name(a)])
+        self.signal_service(a, 'SIGTERM')
         self.wait(lambda:self.view(sid)['effective_state']=='EXITED','unexpected exit zero')
         v=self.mark('unexpected exit0 while intent RUNNING is not success',sid);assert v['observed']['exit_code']==0 and v['reservation']['held'] and v['health']['state']=='UNKNOWN'
         self.api('GET',f'/services/{sid}/http',expected=503)
@@ -177,7 +188,8 @@ class ServiceCases:
         claim=self.http('POST','/control/claim',{},worker=True)
         assert claim['job_id']==job
         from worker import runtime as job_runtime
-        job_runtime.create(claim,self.workers[0]);job_runtime.command(['start',job_runtime.name(claim)])
+        job_runtime.create(claim,self.workers[0])
+        job_runtime.command(['start', job_runtime.inspect(claim, self.workers[0])['Id']])
         before=job_runtime.inspect(claim,self.workers[0]);assert before['State']['Running']
         self.api('POST',f'/services/{sid}/stop',{},key='stop-exited-with-sentinel',expected=202)
         self.wait(lambda:self.view(sid)['effective_state']=='STOPPED','stop preserves sentinel')
@@ -191,7 +203,8 @@ class ServiceCases:
         job=self.submit('job-blocks-service',cpu=2,memory_mb=1024,time_limit_s=300)
         claim=self.http('POST','/control/claim',{},worker=True)
         from worker import runtime as job_runtime
-        job_runtime.create(claim,self.workers[0]);job_runtime.command(['start',job_runtime.name(claim)])
+        job_runtime.create(claim,self.workers[0])
+        job_runtime.command(['start', job_runtime.inspect(claim, self.workers[0])['Id']])
         from verify_service import BODY
         accepted=self.api('POST','/services',BODY,key='service-behind-job',expected=202);sid=accepted['service_id']
         values=self.api('POST','/service-control/sync',dict(leases=[]),role='agent');assert not values['assignments'] and self.db_runtime(sid) is None

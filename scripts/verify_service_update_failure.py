@@ -61,7 +61,7 @@ class FailedUpdateRun(UpdateRun):
 
     def fail_startup(self):
         self.prepare_v2()
-        self.command(DOCKER+['kill','--signal','SIGUSR1',runtime.name(self.new_assignment)])
+        self.signal_service(self.new_assignment, 'SIGUSR1')
         self.wait(lambda:self.direct_health(503),'real v2 health503 before first agent probe')
         self.release_gate(self.first)
         self.wait(lambda:Path(str(self.second)+'.reached').exists(),'one v2 failed probe delivered')
@@ -98,7 +98,7 @@ class FailedUpdateRun(UpdateRun):
         self.data['failed_replay_counts']=dict(before=before,after=self.counts(self.sid));self.save()
 
     def late_health(self):
-        self.command(DOCKER+['kill','--signal','SIGUSR2',runtime.name(self.new_assignment)])
+        self.signal_service(self.new_assignment, 'SIGUSR2')
         self.wait(lambda:self.direct_health(200),'same v2 health recovers after terminal failure')
         self.wait(lambda:self.view(self.sid)['health']['consecutive_successes']>=2,'late actual v2 reports received')
         view,_=self.point('late v2 health200 accepted;failed UPDATE not revived',self.sid,503,None)

@@ -211,13 +211,13 @@ class ServiceRun(ServiceCases,PermissionsRun):
         result=self.api('GET',f'/services/{sid}/http');assert result==dict(service='http-example',revision='v1',message='service-a')
         logs=self.api('GET',f'/services/{sid}/logs');assert logs['runtime_id']==claimed['runtime_id'] and '/healthz' in logs['text']
         self.data['primary_service'].update(runtime_id=claimed['runtime_id'],container_id=runtime.inspect(claimed,self.agent_config)['container_id'])
-        self.command(DOCKER+['kill','--signal','SIGUSR1',runtime.name(claimed)])
+        self.signal_service(claimed, 'SIGUSR1')
         self.wait(lambda:self.view(sid)['health']['state']=='UNHEALTHY','ongoing failed health')
         bad=self.mark('same running container unhealthy after successful deploy',sid)
         assert bad['observed']['container_state']=='RUNNING'
         assert self.api('GET',f'/services/{sid}/operations')['operations'][0]['state']=='SUCCEEDED'
         self.api('GET',f'/services/{sid}/http',expected=503)
-        self.command(DOCKER+['kill','--signal','SIGUSR2',runtime.name(claimed)])
+        self.signal_service(claimed, 'SIGUSR2')
         self.wait(lambda:self.view(sid)['serving']['enabled'],'two success recovery')
         self.mark('current health recovered; historical deploy unchanged',sid)
         queued=self.http('POST','/jobs',dict(template='statistics',version='v1',dataset_id='synthetic-v1',parameters={},environment='local',cpu=2,memory_mb=256,time_limit_s=60),key='service-capacity-waiter',user=1,expected=201)['id']

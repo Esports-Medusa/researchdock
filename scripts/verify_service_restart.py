@@ -111,7 +111,7 @@ class RestartRun(ServiceRun):
     def exited_recovery(self):
         sid,accepted,a,old_pid=self.fresh_healthy('restart-exited')
         self.stop_agent(kill=True)
-        self.command(DOCKER+['kill','--signal','SIGTERM',runtime.name(a)])
+        self.signal_service(a, 'SIGTERM')
         observed=runtime.inspect(a,self.agent_config);assert observed['state']=='EXITED' and observed['exit_code']==0
         self.wait(lambda:self.lease_expired(sid),'expired lease while original container exits',timeout=35)
         unknown=self.mark_restart('offline exit not yet known to API',sid);assert unknown['effective_state']=='UNKNOWN'

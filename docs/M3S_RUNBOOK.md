@@ -48,6 +48,8 @@ probes. The following commands are separate checks for a compatible local runner
 | --- | --- |
 | `demo` | Vue build, real Chrome Service actions, Job API fixtures, Worker, four downloads and teardown |
 | `lifecycle` | Stale probes, startup inventory, failed switches, explicit restart, cleanup deadline and deferred proof |
+| `identity-start` | Replace the name before START and verify both original and replacement stay unstarted |
+| `identity-cleanup` | Obstruct proof after removal while renewing the lease, then reject a late replay |
 | `permissions` | Service identity matrix and direct pre-teardown reservation count |
 | `queue` | Job precedence and STOP/DELETE before a Service claim |
 | `update` | Healthy stop-first update, exact absence, readmission and fresh probes |
@@ -63,6 +65,13 @@ local image tags, artifacts and diagnostics for review. A retained database
 can include an intentionally quarantined reservation even after fixture teardown.
 Never publish these directories or apply global pruning. The older standalone
 Job scripts may still rely on historical evidence. Preserve those records.
+
+Use matching API and agent versions for the [creation handshake](../api/SERVICES.md#creation-identity-and-cleanup-proof-timeout).
+Each identity check uses its own fresh environment and deliberately retains
+one database reservation. Confirm `sentinel_removed`, `identity_events` and
+`final_service_held` in its results. For the cleanup case, compare the
+deadline, lease samples and rejected report count. If identity is uncertain,
+preserve the evidence and never remove a container by name.
 
 ## Manual follow-up on a retained synthetic demo environment
 

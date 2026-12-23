@@ -39,7 +39,7 @@ class FailedRollbackRun(RollbackRun):
         with urlopen(self.restored_url,timeout=1) as r:root=json.load(r)
         assert root==dict(service='http-example',revision='v1',message='service-a')
         self.data['restored_root_before_fault']=root;self.save()
-        self.command(DOCKER+['kill','--signal','SIGUSR1',runtime.name(self.restored_adapter)])
+        self.signal_service(self.restored_adapter, 'SIGUSR1')
         self.wait(lambda:self.direct_restored_health(503),'real restored v1 health503 before probe1')
         self.release_gate(self.restored_first)
         self.wait(lambda:Path(str(self.restored_second)+'.reached').exists(),'first failed restored-v1 report received')
@@ -77,7 +77,7 @@ class FailedRollbackRun(RollbackRun):
         self.save()
 
     def late_restored_health(self):
-        self.command(DOCKER+['kill','--signal','SIGUSR2',runtime.name(self.restored_adapter)])
+        self.signal_service(self.restored_adapter, 'SIGUSR2')
         self.wait(lambda:self.direct_restored_health(200),'same failed restored v1 health returns200')
         self.wait(lambda:self.view(self.sid)['health']['consecutive_successes']>=2,'late actual v1 reports accepted')
         view,_=self.point('late restored v1 health200 cannot revive ROLLBACK',self.sid,503,None)

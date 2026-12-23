@@ -2,7 +2,7 @@
 # Project-local dependency setup, fast checks, and isolated integration entry points.
 set -eu
 cd "$(dirname "$0")/.."
-test "$#" -eq 1 || { echo 'Usage: sh scripts/local_delivery.sh setup|quick|demo|lifecycle|permissions|queue|mixed|service|update' >&2; exit 2; }
+test "$#" -eq 1 || { echo 'Usage: sh scripts/local_delivery.sh setup|quick|demo|lifecycle|identity-start|identity-cleanup|permissions|queue|mixed|service|update' >&2; exit 2; }
 export PYTHONDONTWRITEBYTECODE=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 export PIP_CACHE_DIR="$PWD/.local/pip-cache"
 export npm_config_cache="$PWD/.local/npm-cache"
@@ -30,6 +30,7 @@ case "$1" in
         ;;
     demo) exec "$python" scripts/demo_m3s.py ;;
     lifecycle) exec "$python" scripts/verify_local_lifecycle.py ;;
+    identity-start|identity-cleanup) exec "$python" scripts/verify_service_identity.py "${1#identity-}" ;;
     permissions) exec "$python" scripts/verify_service_permissions.py ;;
     mixed) exec "$python" scripts/verify_service_load.py --round 1 ;;
     service) exec "$python" scripts/verify_service.py ;;
