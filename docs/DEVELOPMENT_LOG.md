@@ -1311,3 +1311,60 @@ Preserve the existing EOF blank line in `api/retry.py` as recorded in the
 original checkpoint. Follow up on proof verification outages during healthy
 lease renewal and name-based container starts and test signals. This entry
 records preparation and does not certify a push, release or deployment.
+
+## DL-20261223-003
+
+On 2026-12-23 GitHub main advanced from `ea31e17` to `c4967d9` with the
+preserved checkpoint and five grouped commits. The lead verified the full
+remote SHA. Initial Git transport attempts timed out or disconnected. A
+command-scoped authenticated push succeeded without changing Git settings.
+A clean archive of the committed source reused the accepted local Python
+environment and passed pip check, 89 Python and 7 Node tests. The user
+authorized separate publication of reviewed P1 fixes and the M4 assessment.
+
+The lead integrated [Service identity and deadline guards](../api/SERVICES.md#creation-identity-and-cleanup-proof-timeout).
+An independent tester wrote [two isolated checks](../scripts/verify_service_identity.py)
+and reviewed raw events. Independent review identified an earlier replacement
+window before the database pin and an ambiguous fixture creation outcome.
+The second iteration checks the CREATE result against a fresh API inspection,
+keeps rejected creation uncertain, requires an explicit startup diagnostic
+and reconciles ambiguous sentinel creation by exact name, owner and full ID.
+
+All run suffixes below refer to local `runs/researchdock-api-20261223T<suffix>/results.json`.
+The first identity pair `154006-fb6518e6` and `154022-af5b8899` passed its
+then-current assertions. Lifecycle `154053-e68dad73` failed during readiness
+polling after rollback and restart. Docker creation returned zero. The agent
+observed RemoteDisconnected and client trace service-0172 saw connection
+refused without a matching API trace. Owned teardown passed, one reservation
+remained and the next two checks did not run. The earlier API log contains a
+report response but cannot establish delivery or the cause of the interruption.
+The chained Service check did not start. Preserve the failure independently
+of subsequent results.
+
+- The revised fast suite passed pip check, 93 Python and 7 Node tests.
+  Additional in-memory checks covered five fixture lookup outcomes and six
+  signal authorization and identity cases. These are separate from the suite.
+- Startup `154523-293cb83d` passed 8/8 with two unstarted IDs, an explicit
+  identity refusal, no START intent and no agent start, logs, stop or removal.
+  Cleanup `154535-f8790ad2` passed 8/8 with seven rejected proofs, continued
+  renewal, one timeout event, UNKNOWN, 503 and rejection after the obstruction
+  was removed. Both fixtures removed their own sentinel and retained exactly
+  one reservation in each stopped database. Teardown did not authorize release.
+- Lifecycle `154606-05ea78ec` passed 11/11. The observation gap was 18.940376 s.
+  The timed-out STOP preserved the original runtime. On explicit retry, exit
+  169 preceded drain 171 and release 172. The final held count was zero.
+  No assertion or timeout was relaxed. This does not resolve the transport incident.
+- Service `154931-ac2d4e1f` passed 14/14 including command fencing, health
+  signals, Job isolation, shared capacity and natural observer lease expiry.
+  The stopped test database retained one intentional UNKNOWN reservation.
+  Across the four final runs the lead checked source and contract hashes,
+  individual outcomes, command records and database exit evidence. The
+  standalone restart, update-failure and rollback-failure wrappers were
+  reviewed statically. Their shared signal helper ran in the Service suite.
+  No full historical or cross-platform rerun is claimed.
+
+The [M4 assessment](M4_ASSESSMENT.md) compares three regional candidates and
+three monthly ceilings at the user's request. An independent review checked
+the budget arithmetic and source publication boundaries. The example costs
+do not establish an available offer. No procurement, exposure change or
+deployment occurred.
